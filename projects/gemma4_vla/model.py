@@ -21,7 +21,7 @@ from peft import LoraConfig, PeftModel, get_peft_model
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from transformers import AutoModelForImageTextToText
+from transformers import AutoConfig, AutoModelForImageTextToText
 
 from projects.gemma4_vla.action_codec import (
     CHUNK_HORIZON,
@@ -151,10 +151,18 @@ class Gemma4ParallelActionModel(nn.Module):
         self.gripper_weight = gripper_weight
         self.unfreeze_vision_top_layers = unfreeze_vision_top_layers
 
+        cfg = AutoConfig.from_pretrained(model_id)
+        if getattr(cfg, "audio_config", None) is not None:
+            cfg.audio_config._attn_implementation = "eager"
+        if getattr(cfg, "text_config", None) is not None:
+            cfg.text_config._attn_implementation = "sdpa"
+        if getattr(cfg, "vision_config", None) is not None:
+            cfg.vision_config._attn_implementation = "sdpa"
+
         base = AutoModelForImageTextToText.from_pretrained(
             model_id,
+            config=cfg,
             torch_dtype=torch.bfloat16,
-            attn_implementation="sdpa",
         )
         base.requires_grad_(False)
 
@@ -211,6 +219,7 @@ class Gemma4ParallelActionModel(nn.Module):
         input_ids: torch.Tensor,
         attention_mask: torch.Tensor,
         pixel_values: torch.Tensor | None = None,
+        image_position_ids: torch.Tensor | None = None,
         image_grid_thw: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Build multimodal prefix embeddings (text + fused vision tokens)."""
@@ -218,24 +227,34 @@ class Gemma4ParallelActionModel(nn.Module):
         inner = base.model
         inputs_embeds = inner.get_input_embeddings()(input_ids)
 
-        if pixel_values is not None:
-            # Gemma 4 VisionTower + multimodal projector integration
-            if hasattr(inner, "get_image_features"):
-                if image_grid_thw is not None:
-                    img_feats = inner.get_image_features(pixel_values, image_grid_thw=image_grid_thw)
-                else:
-                    img_feats = inner.get_image_features(pixel_values)
-                if isinstance(img_feats, (tuple, list)):
-                    img_feats = torch.cat([f.reshape(-1, f.shape[-1]) for f in img_feats], dim=0)
-                else:
-                    img_feats = img_feats.reshape(-1, img_feats.shape[-1])
-                img_feats = img_feats.to(inputs_embeds.device, inputs_embeds.dtype)
-                image_token_id = getattr(base.config, "image_token_id", None) or getattr(
-                    base.config, "image_token_index", None
-                )
-                if image_token_id is not None:
-                    img_mask = (input_ids == image_token_id).unsqueeze(-1).expand_as(inputs_embeds)
-                    inputs_embeds = inputs_embeds.masked_scatter(img_mask, img_feats)
+        if pixel_values is not None and hasattr(inner, "get_image_features"):
+            if image_position_ids is not None:
+                img_out = inner.get_image_features(pixel_values, image_position_ids)
+            elif image_grid_thw is not None:
+                img_out = inner.get_image_features(pixel_values, image_grid_thw=image_grid_thw)
+            else:
+                img_out = inner.get_image_features(pixel_values)
+
+            # Gemma4Model.get_image_features returns BaseModelOutputWithPooling whose pooler_output is a tuple of tensors
+            if hasattr(img_out, "pooler_output") and img_out.pooler_output is not None:
+                img_feats = img_out.pooler_output
+            elif hasattr(img_out, "last_hidden_state"):
+                img_feats = img_out.last_hidden_state
+            else:
+                img_feats = img_out
+
+            if isinstance(img_feats, (tuple, list)):
+                img_feats = torch.cat([f.reshape(-1, f.shape[-1]) for f in img_feats], dim=0)
+            else:
+                img_feats = img_feats.reshape(-1, img_feats.shape[-1])
+
+            img_feats = img_feats.to(inputs_embeds.device, inputs_embeds.dtype)
+            image_token_id = getattr(base.config, "image_token_id", None) or getattr(
+                base.config, "image_token_index", None
+            )
+            if image_token_id is not None:
+                img_mask = (input_ids == image_token_id).unsqueeze(-1).expand_as(inputs_embeds)
+                inputs_embeds = inputs_embeds.masked_scatter(img_mask, img_feats)
 
         return inputs_embeds, attention_mask
 
@@ -245,6 +264,7 @@ class Gemma4ParallelActionModel(nn.Module):
         attention_mask: torch.Tensor,
         proprio: torch.Tensor,
         pixel_values: torch.Tensor | None = None,
+        image_position_ids: torch.Tensor | None = None,
         image_grid_thw: torch.Tensor | None = None,
         cont_norm: torch.Tensor | None = None,
         cont_bins: torch.Tensor | None = None,
@@ -255,6 +275,7 @@ class Gemma4ParallelActionModel(nn.Module):
             input_ids=input_ids,
             attention_mask=attention_mask,
             pixel_values=pixel_values,
+            image_position_ids=image_position_ids,
             image_grid_thw=image_grid_thw,
         )
         bsz = inputs_embeds.size(0)
@@ -274,15 +295,31 @@ class Gemma4ParallelActionModel(nn.Module):
             dtype=embed_dtype,
         )
 
-        # Forward through Gemma 4's language model backbone
+        # Forward through Gemma 4's language model backbone.
+        # Gemma 4 E2B uses Per-Layer Embeddings (PLE): compute per_layer_inputs from prefix input_ids
+        # and pad with zeros for the 1+56 continuous proprio/action-query tokens so Transformers never
+        # attempts an O(V) reverse-lookup from inputs_embeds.
         base = self._get_inner_model()
         lang_model = getattr(base.model, "language_model", base.model)
-        outputs = lang_model(
-            inputs_embeds=full_embeds,
-            attention_mask=mask_4d,
-            use_cache=False,
-            return_dict=True,
-        )
+        per_layer_inputs = None
+        if hasattr(lang_model, "get_per_layer_inputs") and getattr(lang_model.config, "hidden_size_per_layer_input", 0):
+            prefix_ple = lang_model.get_per_layer_inputs(input_ids, None)
+            extra_ple = torch.zeros(
+                (bsz, 1 + self.num_queries, prefix_ple.shape[2], prefix_ple.shape[3]),
+                dtype=prefix_ple.dtype,
+                device=prefix_ple.device,
+            )
+            per_layer_inputs = torch.cat([prefix_ple, extra_ple], dim=1)
+
+        lang_kwargs: dict[str, Any] = {
+            "inputs_embeds": full_embeds,
+            "attention_mask": mask_4d,
+            "use_cache": False,
+            "return_dict": True,
+        }
+        if per_layer_inputs is not None:
+            lang_kwargs["per_layer_inputs"] = per_layer_inputs
+        outputs = lang_model(**lang_kwargs)
 
         action_hidden = self.action_norm(outputs.last_hidden_state[:, -self.num_queries :, :].float())
         action_hidden = action_hidden.view(bsz, self.horizon, NUM_TOTAL_DOFS, self.hidden_size)

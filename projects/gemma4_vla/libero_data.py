@@ -239,8 +239,7 @@ class ParallelActionCollator:
             "cont_bins": torch.tensor(np.stack([ex["cont_bins"] for ex in batch], axis=0), dtype=torch.long),
             "gripper_cls": torch.tensor(np.stack([ex["gripper_cls"] for ex in batch], axis=0), dtype=torch.long),
         }
-        if "pixel_values" in proc_out:
-            result["pixel_values"] = proc_out["pixel_values"]
-        if "image_grid_thw" in proc_out:
-            result["image_grid_thw"] = proc_out["image_grid_thw"]
+        for key in ("pixel_values", "image_position_ids", "image_grid_thw"):
+            if key in proc_out and proc_out[key] is not None:
+                result[key] = proc_out[key]
         return result

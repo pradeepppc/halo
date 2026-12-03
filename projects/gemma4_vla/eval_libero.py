@@ -76,10 +76,9 @@ def prepare_step_inputs(
         "attention_mask": proc_out["attention_mask"].to(device),
         "proprio": proprio.to(device),
     }
-    if "pixel_values" in proc_out:
-        batch["pixel_values"] = proc_out["pixel_values"].to(device)
-    if "image_grid_thw" in proc_out:
-        batch["image_grid_thw"] = proc_out["image_grid_thw"].to(device)
+    for key in ("pixel_values", "image_position_ids", "image_grid_thw"):
+        if key in proc_out and proc_out[key] is not None:
+            batch[key] = proc_out[key].to(device)
     return batch
 
 

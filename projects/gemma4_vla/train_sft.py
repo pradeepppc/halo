@@ -10,6 +10,7 @@ from typing import Any
 import torch
 from transformers import AutoProcessor, Trainer, TrainingArguments
 
+from halo.distributed.parallelism_config import ParallelismConfig
 from halo.trainers.construction.ctor_slots import resolve_ctor_positions
 from halo.trainers.distributed_trainer import DistributedTrainerMixin
 from projects.gemma4_vla.action_codec import ActionCodec
@@ -116,7 +117,7 @@ def main() -> None:
         gradient_accumulation_steps=args.grad_accum,
         learning_rate=args.learning_rate,
         lr_scheduler_type="cosine",
-        warmup_ratio=0.05,
+        warmup_steps=20,
         weight_decay=0.01,
         num_train_epochs=args.num_epochs,
         max_steps=args.max_steps,
@@ -139,6 +140,7 @@ def main() -> None:
         train_dataset=train_ds,
         eval_dataset=val_ds,
         data_collator=collator,
+        parallelism_config=ParallelismConfig(),
         codec=codec,
     )
     trainer.train()

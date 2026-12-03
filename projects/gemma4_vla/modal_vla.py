@@ -58,6 +58,19 @@ vla_image = (
 def _ensure_dirs() -> None:
     for sub in ("hf", "hf/datasets", "tmp", "checkpoints", "libero_spatial", "evals"):
         (Path("/mnt/halo") / sub).mkdir(parents=True, exist_ok=True)
+    # Pre-create ~/.libero/config.yaml so LIBERO never prompts interactively on import
+    libero_cfg_dir = Path.home() / ".libero"
+    libero_cfg_dir.mkdir(parents=True, exist_ok=True)
+    libero_cfg = libero_cfg_dir / "config.yaml"
+    if not libero_cfg.exists():
+        libero_cfg.write_text(
+            "benchmark_root: /opt/LIBERO/libero/libero\n"
+            "bddl_files: /opt/LIBERO/libero/libero/bddl_files\n"
+            "init_states: /opt/LIBERO/libero/libero/init_files\n"
+            "datasets: /mnt/halo\n"
+            "assets: /opt/LIBERO/libero/libero/assets\n",
+            encoding="utf-8",
+        )
 
 
 @app.function(
@@ -77,7 +90,7 @@ def prepare_libero_data(hf_dataset_repo: str = "openvla/modified_libero_rlds") -
         print(f"LIBERO-Spatial already present ({len(existing)} HDF5 files) in {out_dir}")
         return
 
-    # Use LIBERO's official benchmark downloader (downloads libero_spatial.zip -> 10 *_demo.hdf5 files)
+    # Use LIBERO's official HuggingFace downloader (downloads 10 libero_spatial *_demo.hdf5 files)
     subprocess.run(
         [
             "python",
@@ -86,7 +99,10 @@ def prepare_libero_data(hf_dataset_repo: str = "openvla/modified_libero_rlds") -
             "/mnt/halo",
             "--datasets",
             "libero_spatial",
+            "--use-huggingface",
         ],
+        input="y\n",
+        text=True,
         check=True,
     )
     VOLUME.commit()
