@@ -139,6 +139,7 @@ class Gemma4ParallelActionModel(nn.Module):
         l1_weight: float = 5.0,
         gripper_weight: float = 1.0,
         gradient_checkpointing: bool = True,
+        init_lora: bool = True,
     ) -> None:
         super().__init__()
         self.model_id = model_id
@@ -166,18 +167,23 @@ class Gemma4ParallelActionModel(nn.Module):
         )
         base.requires_grad_(False)
 
-        target_modules = _resolve_lora_target_modules(base, unfreeze_vision_top_layers=unfreeze_vision_top_layers)
-        if not target_modules:
-            raise RuntimeError(f"Found no LoRA target modules in {model_id}")
+        if init_lora:
+            target_modules = _resolve_lora_target_modules(
+                base, unfreeze_vision_top_layers=unfreeze_vision_top_layers
+            )
+            if not target_modules:
+                raise RuntimeError(f"Found no LoRA target modules in {model_id}")
 
-        lora_cfg = LoraConfig(
-            r=lora_r,
-            lora_alpha=lora_alpha,
-            lora_dropout=lora_dropout,
-            bias="none",
-            target_modules=target_modules,
-        )
-        self.backbone = get_peft_model(base, lora_cfg)
+            lora_cfg = LoraConfig(
+                r=lora_r,
+                lora_alpha=lora_alpha,
+                lora_dropout=lora_dropout,
+                bias="none",
+                target_modules=target_modules,
+            )
+            self.backbone = get_peft_model(base, lora_cfg)
+        else:
+            self.backbone = base
 
         if gradient_checkpointing:
             self.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
@@ -415,9 +421,9 @@ class Gemma4ParallelActionModel(nn.Module):
             num_bins=meta["num_bins"],
             unfreeze_vision_top_layers=meta.get("unfreeze_vision_top_layers", 6),
             gradient_checkpointing=False,
+            init_lora=False,
         )
-        base = model.backbone.get_base_model()
-        model.backbone = PeftModel.from_pretrained(base, ckpt_dir / "lora_adapter")
+        model.backbone = PeftModel.from_pretrained(model.backbone, ckpt_dir / "lora_adapter")
         state = torch.load(ckpt_dir / "action_heads.pt", map_location="cpu", weights_only=True)
         model.proprio_proj.load_state_dict(state["proprio_proj"])
         model.action_queries.data.copy_(state["action_queries"])

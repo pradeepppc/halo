@@ -37,6 +37,11 @@ vla_image = (
         "git clone --depth 1 https://github.com/Lifelong-Robot-Learning/LIBERO.git /opt/LIBERO && "
         "pip install --no-deps -e /opt/LIBERO",
     )
+    .run_commands(
+        "pip uninstall -y mujoco mujoco-core mujoco-studio mujoco-studio-wasm || true",
+        "rm -rf /usr/local/lib/python3.12/dist-packages/mujoco*",
+        "pip install 'mujoco==3.2.7' 'matplotlib' 'imageio' 'termcolor' 'scipy'",
+    )
     .env(
         {
             "PYTHONPATH": "/workspace:/opt/LIBERO",

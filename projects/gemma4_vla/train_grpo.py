@@ -25,7 +25,7 @@ from projects.gemma4_vla.action_codec import (
     chunk_log_prob,
     sample_chunk_actions,
 )
-from projects.gemma4_vla.eval_libero import make_libero_env, prepare_step_inputs
+from projects.gemma4_vla.eval_libero import load_task_init_states, make_libero_env, prepare_step_inputs
 from projects.gemma4_vla.model import Gemma4ParallelActionModel
 
 
@@ -154,7 +154,7 @@ def main() -> None:
         tid = int(np.random.choice(task_ids, p=weights))
 
         task = suite.get_task(tid)
-        init_states = suite.get_task_init_states(tid)
+        init_states = load_task_init_states(suite, tid)
         init_idx = int(np.random.randint(0, len(init_states)))
         env = make_libero_env(task, resolution=max(256, args.image_size))
 

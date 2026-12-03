@@ -30,6 +30,15 @@ def _obs_to_proprio(obs: dict[str, Any]) -> np.ndarray:
     return np.concatenate([ee_pos, ee_ori, grip], axis=0).astype(np.float32)
 
 
+def load_task_init_states(suite: Any, task_id: int) -> np.ndarray:
+    """Load LIBERO init states under PyTorch 2.6+ (which defaults torch.load to weights_only=True)."""
+    from libero.libero import get_libero_path
+
+    task = suite.get_task(task_id)
+    init_path = os.path.join(get_libero_path("init_states"), task.problem_folder, task.init_states_file)
+    return torch.load(init_path, weights_only=False)
+
+
 def make_libero_env(task: Any, resolution: int = 256):
     from libero.libero import get_libero_path
     from libero.libero.envs import OffScreenRenderEnv
@@ -192,7 +201,7 @@ def main() -> None:
 
     for task_id in range(suite.n_tasks):
         task = suite.get_task(task_id)
-        init_states = suite.get_task_init_states(task_id)
+        init_states = load_task_init_states(suite, task_id)
         env = make_libero_env(task, resolution=max(256, args.image_size))
         n_trials = min(args.trials_per_task, len(init_states))
         ok = 0
