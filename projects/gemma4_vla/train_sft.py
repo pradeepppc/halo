@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from transformers import AutoProcessor, Trainer, TrainingArguments
+from transformers import AutoProcessor, Trainer, TrainerCallback, TrainingArguments
 
 from halo.distributed.parallelism_config import ParallelismConfig
 from halo.trainers.construction.ctor_slots import resolve_ctor_positions
@@ -68,6 +68,65 @@ class ParallelActionHaloTrainer(DistributedTrainerMixin, Trainer):
         self.vla_codec.save(out / "action_codec.json")
 
 
+class VlaCheckpointCallback(TrainerCallback):
+    """Persists Modal Volume on every save and mirrors the lowest eval_l1_exp checkpoint to `best/`."""
+
+    def __init__(
+        self,
+        output_dir: Path,
+        codec: ActionCodec,
+        modal_volume_name: str = "",
+    ) -> None:
+        self.output_dir = output_dir
+        self.codec = codec
+        self.best_l1 = float("inf")
+        self._volume = None
+        if modal_volume_name:
+            try:
+                import modal
+
+                self._volume = modal.Volume.from_name(modal_volume_name)
+            except Exception as exc:
+                print(f"[warn] Could not bind Modal volume {modal_volume_name!r}: {exc}", flush=True)
+
+    def _commit(self) -> None:
+        if self._volume is not None:
+            self._volume.commit()
+            print("[checkpoint] Committed Modal Volume.", flush=True)
+
+    def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
+        if not metrics or model is None:
+            return
+        l1 = metrics.get("eval_l1_exp")
+        if l1 is not None and float(l1) < self.best_l1:
+            self.best_l1 = float(l1)
+            best_dir = self.output_dir / "best"
+            unwrapped = model.module if hasattr(model, "module") else model
+            unwrapped.save_vla_checkpoint(best_dir)
+            self.codec.save(best_dir / "action_codec.json")
+            (best_dir / "best_metrics.json").write_text(
+                json.dumps({"step": state.global_step, **{k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))}}, indent=2),
+                encoding="utf-8",
+            )
+            print(f"[checkpoint] New best eval_l1_exp={self.best_l1:.5f} at step {state.global_step} -> {best_dir}", flush=True)
+            self._commit()
+
+    def on_save(self, args, state, control, **kwargs):
+        self._commit()
+
+
+def _resolve_resume_path(output_dir: Path, resume_arg: str) -> str | None:
+    if not resume_arg:
+        return None
+    if resume_arg != "auto":
+        return resume_arg
+    ckpts = sorted(
+        (p for p in output_dir.glob("checkpoint-*") if p.is_dir() and p.name.split("-")[-1].isdigit()),
+        key=lambda p: int(p.name.split("-")[-1]),
+    )
+    return str(ckpts[-1]) if ckpts else None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train Gemma4ParallelActionModel via Halo on LIBERO-Spatial.")
     parser.add_argument("--model_id", type=str, default="google/gemma-4-E2B-it")
@@ -85,6 +144,9 @@ def main() -> None:
     parser.add_argument("--max_steps", type=int, default=-1)
     parser.add_argument("--eval_steps", type=int, default=250)
     parser.add_argument("--save_steps", type=int, default=250)
+    parser.add_argument("--resume_from_checkpoint", type=str, default="")
+    parser.add_argument("--modal_volume_name", type=str, default="")
+    parser.add_argument("--hub_repo", type=str, default="")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -134,6 +196,11 @@ def main() -> None:
         seed=args.seed,
     )
 
+    ckpt_cb = VlaCheckpointCallback(
+        output_dir=args.output_dir,
+        codec=codec,
+        modal_volume_name=args.modal_volume_name,
+    )
     trainer = ParallelActionHaloTrainer(
         model=model,
         args=training_args,
@@ -141,11 +208,25 @@ def main() -> None:
         eval_dataset=val_ds,
         data_collator=collator,
         parallelism_config=ParallelismConfig(),
+        callbacks=[ckpt_cb],
         codec=codec,
     )
-    trainer.train()
-    trainer.save_model(str(args.output_dir / "final"))
-    print(f"Saved final VLA checkpoint to {args.output_dir / 'final'}", flush=True)
+    resume_path = _resolve_resume_path(args.output_dir, args.resume_from_checkpoint)
+    if resume_path:
+        print(f"Resuming Halo SFT from {resume_path}", flush=True)
+    trainer.train(resume_from_checkpoint=resume_path)
+    final_dir = args.output_dir / "final"
+    trainer.save_model(str(final_dir))
+    print(f"Saved final VLA checkpoint to {final_dir}", flush=True)
+
+    if args.hub_repo:
+        from huggingface_hub import HfApi
+
+        upload_src = args.output_dir / "best" if (args.output_dir / "best").exists() else final_dir
+        api = HfApi()
+        api.create_repo(args.hub_repo, repo_type="model", private=True, exist_ok=True)
+        api.upload_folder(folder_path=str(upload_src), repo_id=args.hub_repo, repo_type="model")
+        print(f"Uploaded {upload_src} to https://huggingface.co/{args.hub_repo}", flush=True)
 
 
 if __name__ == "__main__":

@@ -131,8 +131,10 @@ def train_sft(
     learning_rate: float = 2e-4,
     num_epochs: float = 3.0,
     max_steps: int = -1,
-    eval_steps: int = 250,
-    save_steps: int = 250,
+    eval_steps: int = 500,
+    save_steps: int = 500,
+    resume_from_checkpoint: str = "",
+    hub_repo: str = "",
 ) -> None:
     """Train Gemma4ParallelActionModel with Halo DistributedTrainerMixin on 1x B200."""
     _ensure_dirs()
@@ -152,7 +154,12 @@ def train_sft(
         f"--max_steps={max_steps}",
         f"--eval_steps={eval_steps}",
         f"--save_steps={save_steps}",
+        "--modal_volume_name=halo-runs",
     ]
+    if resume_from_checkpoint:
+        cmd.append(f"--resume_from_checkpoint={resume_from_checkpoint}")
+    if hub_repo:
+        cmd.append(f"--hub_repo={hub_repo}")
     subprocess.run(cmd, cwd="/workspace", check=True)
     VOLUME.commit()
 
