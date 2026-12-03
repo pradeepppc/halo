@@ -170,8 +170,14 @@ def evaluate_single_trial(
 
 def main() -> None:
     os.environ.setdefault("MUJOCO_GL", "egl")
-    parser = argparse.ArgumentParser(description="Closed-loop LIBERO-Spatial evaluator for Gemma 4 VLA.")
+    parser = argparse.ArgumentParser(description="Closed-loop LIBERO evaluator for Gemma 4 VLA.")
     parser.add_argument("--checkpoint_dir", type=Path, required=True)
+    parser.add_argument(
+        "--suite",
+        type=str,
+        default="libero_spatial",
+        choices=["libero_spatial", "libero_object", "libero_goal", "libero_10", "libero_90"],
+    )
     parser.add_argument("--trials_per_task", type=int, default=10)
     parser.add_argument("--image_size", type=int, default=224)
     parser.add_argument("--replan_steps", type=int, default=2)
@@ -190,7 +196,7 @@ def main() -> None:
     model.eval()
     processor = AutoProcessor.from_pretrained(model.model_id)
 
-    suite = benchmark.get_benchmark_dict()["libero_spatial"]()
+    suite = benchmark.get_benchmark_dict()[args.suite]()
     task_results: dict[str, Any] = {}
     total_ok = 0
     total_trials = 0
@@ -239,6 +245,7 @@ def main() -> None:
     wall_sec = time.perf_counter() - t_wall0
     report = {
         "checkpoint_dir": str(args.checkpoint_dir),
+        "suite": args.suite,
         "decode_mode": args.decode_mode,
         "replan_steps": args.replan_steps,
         "temporal_ensemble": args.temporal_ensemble,

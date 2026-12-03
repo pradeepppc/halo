@@ -173,6 +173,7 @@ def train_sft(
 )
 def eval_libero(
     ckpt_name: str = "gemma4-e2b-vla-sft/final",
+    suite: str = "libero_spatial",
     trials_per_task: int = 10,
     image_size: int = 224,
     replan_steps: int = 2,
@@ -181,13 +182,14 @@ def eval_libero(
     perturb_init_std: float = 0.0,
     output_name: str = "eval_libero_sft.json",
 ) -> None:
-    """Run closed-loop LIBERO-Spatial MuJoCo evaluation on Modal B200."""
+    """Run closed-loop LIBERO MuJoCo evaluation on Modal B200."""
     _ensure_dirs()
     cmd = [
         "python",
         "-m",
         "projects.gemma4_vla.eval_libero",
         f"--checkpoint_dir=/mnt/halo/checkpoints/{ckpt_name}",
+        f"--suite={suite}",
         f"--trials_per_task={trials_per_task}",
         f"--image_size={image_size}",
         f"--replan_steps={replan_steps}",
