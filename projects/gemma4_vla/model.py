@@ -1,0 +1,390 @@
+"""PyTorch Gemma4ParallelActionModel for Halo 1.3.0 SFT & GRPO on LIBERO-Spatial.
+
+Architecture upgrades over baseline Gemma4ParallelActionModel:
+  1. Top-N vision encoder layers adapted with LoRA (default top 6 of 27) alongside the 35 LLM layers
+     and vision-to-LLM multimodal projector (`mm_input_projection`), keeping base weights frozen in bf16.
+  2. Bidirectional attention among the 56 learned action-query tokens (H=8 x 7 DoF) while keeping
+     causal/prefix attention to image + instruction + proprioception tokens.
+  3. 6 separate per-DoF 256-bin heads (dx, dy, dz, droll, dpitch, dyaw) trained with Gaussian
+     soft-label CE (sigma=1.5) + expected-value L1, PLUS a dedicated binary 2-class head for gripper.
+  4. Compact ~135 MB checkpoint format (LoRA adapters + action head/query/proprio state dict).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+from pathlib import Path
+from typing import Any
+
+from peft import LoraConfig, PeftModel, get_peft_model
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from transformers import AutoModelForImageTextToText
+
+from projects.gemma4_vla.action_codec import (
+    CHUNK_HORIZON,
+    NUM_BINS,
+    NUM_CONT_DOFS,
+    NUM_TOTAL_DOFS,
+    gaussian_soft_targets,
+)
+
+
+@dataclass
+class ParallelActionOutput:
+    loss: torch.Tensor | None
+    cont_logits: torch.Tensor      # (B, H, 6, 256)
+    gripper_logits: torch.Tensor   # (B, H, 2)
+    metrics: dict[str, torch.Tensor]
+
+
+def _resolve_lora_target_modules(
+    base_model: nn.Module,
+    unfreeze_vision_top_layers: int = 6,
+) -> list[str]:
+    """Select exact module paths for LLM layers, multimodal projector, and top-N vision layers."""
+    targets: list[str] = []
+
+    # Discover max vision layer index so we adapt only the top N layers
+    vision_layer_indices: set[int] = set()
+    for name, mod in base_model.named_modules():
+        if not isinstance(mod, nn.Linear):
+            continue
+        if "vision" in name and ".layers." in name:
+            after = name.split(".layers.", 1)[1]
+            idx_str = after.split(".", 1)[0]
+            if idx_str.isdigit():
+                vision_layer_indices.add(int(idx_str))
+
+    top_vision_cutoff = (
+        (max(vision_layer_indices) - unfreeze_vision_top_layers + 1)
+        if (vision_layer_indices and unfreeze_vision_top_layers > 0)
+        else 10**9
+    )
+
+    llm_proj_suffixes = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+
+    for name, mod in base_model.named_modules():
+        if not isinstance(mod, nn.Linear):
+            continue
+        leaf = name.rsplit(".", 1)[-1]
+
+        # 1. Vision-to-LLM multimodal projector (e.g., multi_modal_projector / mm_input_projection)
+        if "multi_modal_projector" in name or "mm_input_projection" in name or "embed_vision" in name:
+            targets.append(name)
+            continue
+
+        # 2. Top-N vision encoder layers (spatial precision for tabletop bowls/rims)
+        if "vision" in name and ".layers." in name:
+            idx_str = name.split(".layers.", 1)[1].split(".", 1)[0]
+            if idx_str.isdigit() and int(idx_str) >= top_vision_cutoff and leaf in llm_proj_suffixes:
+                targets.append(name)
+            continue
+
+        # 3. All language-model decoder layers (skip audio tower if present)
+        if "audio" in name or "vision" in name:
+            continue
+        if ".layers." in name and leaf in llm_proj_suffixes:
+            targets.append(name)
+
+    return targets
+
+
+def _build_prefix_bidirectional_mask(
+    prefix_mask: torch.Tensor,
+    num_queries: int,
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    """Build 4D additive attention mask (B, 1, L_tot, L_tot):
+    - Prefix tokens attend causally to valid prefix tokens.
+    - All `num_queries` action queries attend to all valid prefix tokens AND bidirectionally to each other.
+    """
+    bsz, prefix_len = prefix_mask.shape
+    total_len = prefix_len + num_queries
+    device = prefix_mask.device
+
+    # Allow matrix: True = can attend
+    allow = torch.zeros((bsz, total_len, total_len), dtype=torch.bool, device=device)
+
+    # Causal within prefix
+    causal_prefix = torch.tril(torch.ones((prefix_len, prefix_len), dtype=torch.bool, device=device))
+    valid_key_prefix = prefix_mask.bool().unsqueeze(1)  # (B, 1, prefix_len)
+    allow[:, :prefix_len, :prefix_len] = causal_prefix.unsqueeze(0) & valid_key_prefix
+
+    # Action queries attend to all valid prefix tokens AND bidirectionally to all action queries
+    allow[:, prefix_len:, :prefix_len] = valid_key_prefix.expand(bsz, num_queries, prefix_len)
+    allow[:, prefix_len:, prefix_len:] = True
+
+    neg_inf = torch.finfo(dtype).min
+    mask_4d = torch.where(allow, torch.zeros((), dtype=dtype, device=device), torch.full((), neg_inf, dtype=dtype, device=device))
+    return mask_4d.unsqueeze(1)
+
+
+class Gemma4ParallelActionModel(nn.Module):
+    """Single-forward-pass H=8 x 7-DoF parallel action model on top of Gemma 4 E2B IT."""
+
+    def __init__(
+        self,
+        model_id: str = "google/gemma-4-E2B-it",
+        proprio_dim: int = 8,
+        horizon: int = CHUNK_HORIZON,
+        num_bins: int = NUM_BINS,
+        lora_r: int = 16,
+        lora_alpha: int = 32,
+        lora_dropout: float = 0.05,
+        unfreeze_vision_top_layers: int = 6,
+        ce_sigma: float = 1.5,
+        l1_weight: float = 5.0,
+        gripper_weight: float = 1.0,
+        gradient_checkpointing: bool = True,
+    ) -> None:
+        super().__init__()
+        self.model_id = model_id
+        self.proprio_dim = proprio_dim
+        self.horizon = horizon
+        self.num_bins = num_bins
+        self.num_queries = horizon * NUM_TOTAL_DOFS
+        self.ce_sigma = ce_sigma
+        self.l1_weight = l1_weight
+        self.gripper_weight = gripper_weight
+        self.unfreeze_vision_top_layers = unfreeze_vision_top_layers
+
+        base = AutoModelForImageTextToText.from_pretrained(
+            model_id,
+            torch_dtype=torch.bfloat16,
+            attn_implementation="sdpa",
+        )
+        base.requires_grad_(False)
+
+        target_modules = _resolve_lora_target_modules(base, unfreeze_vision_top_layers=unfreeze_vision_top_layers)
+        if not target_modules:
+            raise RuntimeError(f"Found no LoRA target modules in {model_id}")
+
+        lora_cfg = LoraConfig(
+            r=lora_r,
+            lora_alpha=lora_alpha,
+            lora_dropout=lora_dropout,
+            bias="none",
+            target_modules=target_modules,
+        )
+        self.backbone = get_peft_model(base, lora_cfg)
+
+        if gradient_checkpointing:
+            self.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+
+        # Keep LoRA adapter parameters in fp32 for optimizer stability
+        for p in self.backbone.parameters():
+            if p.requires_grad:
+                p.data = p.data.float()
+
+        text_cfg = getattr(base.config, "text_config", base.config)
+        self.hidden_size = int(text_cfg.hidden_size)
+        self.config = base.config
+
+        # Continuous proprioception token projector (fp32)
+        self.proprio_proj = nn.Sequential(
+            nn.Linear(proprio_dim, self.hidden_size),
+            nn.LayerNorm(self.hidden_size),
+            nn.GELU(),
+            nn.Linear(self.hidden_size, self.hidden_size),
+        )
+
+        # 56 learned action-query embeddings (H=8 x 7 DoF) in fp32
+        self.action_queries = nn.Parameter(torch.randn(1, self.num_queries, self.hidden_size) * 0.02)
+        self.action_norm = nn.LayerNorm(self.hidden_size)
+
+        # 6 separate per-DoF 256-bin heads + 1 dedicated binary gripper head (fp32)
+        self.cont_heads = nn.ModuleList([nn.Linear(self.hidden_size, num_bins) for _ in range(NUM_CONT_DOFS)])
+        self.gripper_head = nn.Linear(self.hidden_size, 2)
+
+        self.register_buffer("bin_centers", torch.linspace(-1.0, 1.0, num_bins, dtype=torch.float32), persistent=False)
+
+    def _get_inner_model(self) -> nn.Module:
+        """Unwrap PeftModel to access Gemma4's multimodal `.model` (embedding + vision + language)."""
+        base = self.backbone.get_base_model() if hasattr(self.backbone, "get_base_model") else self.backbone
+        return base
+
+    def _encode_multimodal_prefix(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: torch.Tensor,
+        pixel_values: torch.Tensor | None = None,
+        image_grid_thw: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Build multimodal prefix embeddings (text + fused vision tokens)."""
+        base = self._get_inner_model()
+        inner = base.model
+        inputs_embeds = inner.get_input_embeddings()(input_ids)
+
+        if pixel_values is not None:
+            # Gemma 4 VisionTower + multimodal projector integration
+            if hasattr(inner, "get_image_features"):
+                if image_grid_thw is not None:
+                    img_feats = inner.get_image_features(pixel_values, image_grid_thw=image_grid_thw)
+                else:
+                    img_feats = inner.get_image_features(pixel_values)
+                if isinstance(img_feats, (tuple, list)):
+                    img_feats = torch.cat([f.reshape(-1, f.shape[-1]) for f in img_feats], dim=0)
+                else:
+                    img_feats = img_feats.reshape(-1, img_feats.shape[-1])
+                img_feats = img_feats.to(inputs_embeds.device, inputs_embeds.dtype)
+                image_token_id = getattr(base.config, "image_token_id", None) or getattr(
+                    base.config, "image_token_index", None
+                )
+                if image_token_id is not None:
+                    img_mask = (input_ids == image_token_id).unsqueeze(-1).expand_as(inputs_embeds)
+                    inputs_embeds = inputs_embeds.masked_scatter(img_mask, img_feats)
+
+        return inputs_embeds, attention_mask
+
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: torch.Tensor,
+        proprio: torch.Tensor,
+        pixel_values: torch.Tensor | None = None,
+        image_grid_thw: torch.Tensor | None = None,
+        cont_norm: torch.Tensor | None = None,
+        cont_bins: torch.Tensor | None = None,
+        gripper_cls: torch.Tensor | None = None,
+        **kwargs: Any,
+    ) -> ParallelActionOutput:
+        inputs_embeds, prefix_mask = self._encode_multimodal_prefix(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            pixel_values=pixel_values,
+            image_grid_thw=image_grid_thw,
+        )
+        bsz = inputs_embeds.size(0)
+        embed_dtype = inputs_embeds.dtype
+
+        # Append 1 proprioception token + 56 learned action-query tokens
+        proprio_tok = self.proprio_proj(proprio.float()).to(embed_dtype).unsqueeze(1)  # (B, 1, D)
+        queries = self.action_queries.to(embed_dtype).expand(bsz, -1, -1)  # (B, 56, D)
+
+        full_embeds = torch.cat([inputs_embeds, proprio_tok, queries], dim=1)
+        one_mask = torch.ones((bsz, 1), dtype=prefix_mask.dtype, device=prefix_mask.device)
+        full_prefix_mask = torch.cat([prefix_mask, one_mask], dim=1)
+
+        mask_4d = _build_prefix_bidirectional_mask(
+            full_prefix_mask,
+            num_queries=self.num_queries,
+            dtype=embed_dtype,
+        )
+
+        # Forward through Gemma 4's language model backbone
+        base = self._get_inner_model()
+        lang_model = getattr(base.model, "language_model", base.model)
+        outputs = lang_model(
+            inputs_embeds=full_embeds,
+            attention_mask=mask_4d,
+            use_cache=False,
+            return_dict=True,
+        )
+
+        action_hidden = self.action_norm(outputs.last_hidden_state[:, -self.num_queries :, :].float())
+        action_hidden = action_hidden.view(bsz, self.horizon, NUM_TOTAL_DOFS, self.hidden_size)
+
+        cont_logits = torch.stack(
+            [self.cont_heads[d](action_hidden[:, :, d, :]) for d in range(NUM_CONT_DOFS)],
+            dim=2,
+        )  # (B, H, 6, 256)
+        gripper_logits = self.gripper_head(action_hidden[:, :, 6, :])  # (B, H, 2)
+
+        loss: torch.Tensor | None = None
+        metrics: dict[str, torch.Tensor] = {}
+
+        if cont_bins is not None and cont_norm is not None and gripper_cls is not None:
+            # 1. Gaussian soft-label CE for 6 continuous DoFs
+            soft_targets = gaussian_soft_targets(cont_bins, num_bins=self.num_bins, sigma=self.ce_sigma)
+            log_probs = F.log_softmax(cont_logits, dim=-1)
+            ce_loss = -(soft_targets * log_probs).sum(dim=-1).mean()
+
+            # 2. Differentiable expected-value L1 loss
+            probs = log_probs.exp()
+            centers = self.bin_centers.to(probs.device)
+            exp_val = (probs * centers).sum(dim=-1)  # (B, H, 6)
+            l1_exp = F.l1_loss(exp_val, cont_norm.float())
+
+            # 3. Dedicated binary CE for gripper DoF
+            grip_loss = F.cross_entropy(gripper_logits.reshape(-1, 2), gripper_cls.reshape(-1))
+
+            loss = ce_loss + self.l1_weight * l1_exp + self.gripper_weight * grip_loss
+
+            with torch.no_grad():
+                pred_bins = cont_logits.argmax(dim=-1)
+                exact_acc = (pred_bins == cont_bins).float().mean()
+                l1_argmax = F.l1_loss(centers[pred_bins], cont_norm.float())
+                grip_acc = (gripper_logits.argmax(dim=-1) == gripper_cls).float().mean()
+                metrics = {
+                    "ce_loss": ce_loss.detach(),
+                    "l1_exp": l1_exp.detach(),
+                    "l1_argmax": l1_argmax.detach(),
+                    "exact_bin_acc": exact_acc.detach(),
+                    "gripper_acc": grip_acc.detach(),
+                }
+
+        return ParallelActionOutput(
+            loss=loss,
+            cont_logits=cont_logits,
+            gripper_logits=gripper_logits,
+            metrics=metrics,
+        )
+
+    def trainable_param_summary(self) -> dict[str, int]:
+        lora_params = sum(p.numel() for p in self.backbone.parameters() if p.requires_grad)
+        head_params = (
+            sum(p.numel() for p in self.proprio_proj.parameters())
+            + self.action_queries.numel()
+            + sum(p.numel() for p in self.action_norm.parameters())
+            + sum(p.numel() for p in self.cont_heads.parameters())
+            + sum(p.numel() for p in self.gripper_head.parameters())
+        )
+        return {"lora_params": lora_params, "head_params": head_params, "total_trainable": lora_params + head_params}
+
+    def save_vla_checkpoint(self, out_dir: Path) -> None:
+        """Save compact ~135 MB checkpoint (LoRA adapter + action heads/queries/proprio)."""
+        out_dir.mkdir(parents=True, exist_ok=True)
+        self.backbone.save_pretrained(out_dir / "lora_adapter")
+        torch.save(
+            {
+                "proprio_proj": self.proprio_proj.state_dict(),
+                "action_queries": self.action_queries.detach().cpu(),
+                "action_norm": self.action_norm.state_dict(),
+                "cont_heads": self.cont_heads.state_dict(),
+                "gripper_head": self.gripper_head.state_dict(),
+            },
+            out_dir / "action_heads.pt",
+        )
+        meta = {
+            "model_id": self.model_id,
+            "proprio_dim": self.proprio_dim,
+            "horizon": self.horizon,
+            "num_bins": self.num_bins,
+            "unfreeze_vision_top_layers": self.unfreeze_vision_top_layers,
+        }
+        (out_dir / "vla_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    @classmethod
+    def from_vla_checkpoint(cls, ckpt_dir: Path, device: str | torch.device = "cuda") -> "Gemma4ParallelActionModel":
+        meta = json.loads((ckpt_dir / "vla_meta.json").read_text(encoding="utf-8"))
+        # Instantiate without re-initializing random LoRA, then load saved adapter + heads
+        model = cls(
+            model_id=meta["model_id"],
+            proprio_dim=meta["proprio_dim"],
+            horizon=meta["horizon"],
+            num_bins=meta["num_bins"],
+            unfreeze_vision_top_layers=meta.get("unfreeze_vision_top_layers", 6),
+            gradient_checkpointing=False,
+        )
+        base = model.backbone.get_base_model()
+        model.backbone = PeftModel.from_pretrained(base, ckpt_dir / "lora_adapter")
+        state = torch.load(ckpt_dir / "action_heads.pt", map_location="cpu", weights_only=True)
+        model.proprio_proj.load_state_dict(state["proprio_proj"])
+        model.action_queries.data.copy_(state["action_queries"])
+        model.action_norm.load_state_dict(state["action_norm"])
+        model.cont_heads.load_state_dict(state["cont_heads"])
+        model.gripper_head.load_state_dict(state["gripper_head"])
+        return model.to(device)

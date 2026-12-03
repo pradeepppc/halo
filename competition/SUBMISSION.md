@@ -6,7 +6,7 @@ update this file in the same commit as the manifest, and state no number here th
 ## Track
 
 - Track: ft-gemma
-- Model: google/gemma-4-E4B-it
+- Model: google/gemma-4-E2B-it
 - Category (optimization tracks): n/a
 - Reference row (optimization tracks): n/a
 - Best-use tracks: modal
