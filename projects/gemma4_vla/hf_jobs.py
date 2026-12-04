@@ -94,6 +94,11 @@ def _sync_code_to_bucket(user: str, bucket: str, token: str) -> None:
     print(f"Synced {len(uploads)} files -> hf://buckets/{bucket_id}/code/projects/gemma4_vla/")
 
 
+def _download_dataset_name(suite: str) -> str:
+    """LIBERO's downloader packages `libero_10` + `libero_90` together as `libero_100`."""
+    return "libero_100" if suite in ("libero_10", "libero_90") else suite
+
+
 def _submit(
     *,
     name: str,
@@ -142,6 +147,7 @@ def main() -> None:
     p_sft.add_argument("--learning-rate", type=float, default=5e-5)
     p_sft.add_argument("--ce-sigma", type=float, default=0.5)
     p_sft.add_argument("--num-epochs", type=float, default=1.0)
+    p_sft.add_argument("--max-steps", type=int, default=-1)
     p_sft.add_argument("--eval-steps", type=int, default=500)
     p_sft.add_argument("--max-eval-samples", type=int, default=2000)
     p_sft.add_argument("--timeout", type=str, default="6h")
@@ -171,10 +177,11 @@ def main() -> None:
 
     if args.cmd == "prepare-libero":
         suite_list = [s.strip() for s in args.suites.split(",") if s.strip()]
+        dl_names = list(dict.fromkeys(_download_dataset_name(s) for s in suite_list))
         dl_cmds = "\n".join(
             f"printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py "
-            f"--download-dir /outputs --datasets {s} --use-huggingface"
-            for s in suite_list
+            f"--download-dir /outputs --datasets {name} --use-huggingface"
+            for name in dl_names
         )
         _submit(
             name="vla-prepare-libero",
@@ -191,7 +198,7 @@ def main() -> None:
         dl_checks = "\n".join(
             f'if [ "$(ls /outputs/{s}/*_demo.hdf5 2>/dev/null | wc -l)" -lt 1 ]; then\n'
             f"  printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py "
-            f"--download-dir /outputs --datasets {s} --use-huggingface\n"
+            f"--download-dir /outputs --datasets {_download_dataset_name(s)} --use-huggingface\n"
             f"fi"
             for s in suite_list
         )
@@ -217,6 +224,7 @@ def main() -> None:
   --grad_accum=1 \\
   --learning_rate={args.learning_rate} \\
   --num_epochs={args.num_epochs} \\
+  --max_steps={args.max_steps} \\
   --eval_steps={args.eval_steps} \\
   --save_steps={args.eval_steps} \\
   --max_eval_samples={args.max_eval_samples} \\
