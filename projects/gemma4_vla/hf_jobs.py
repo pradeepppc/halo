@@ -151,6 +151,8 @@ def main() -> None:
     p_sft.add_argument("--batch-size", type=int, default=32)
     p_sft.add_argument("--learning-rate", type=float, default=5e-5)
     p_sft.add_argument("--ce-sigma", type=float, default=0.5)
+    p_sft.add_argument("--l1-weight", type=float, default=5.0)
+    p_sft.add_argument("--random-crop", action="store_true")
     p_sft.add_argument("--num-epochs", type=float, default=1.0)
     p_sft.add_argument("--max-steps", type=int, default=-1)
     p_sft.add_argument("--eval-steps", type=int, default=500)
@@ -171,9 +173,9 @@ def main() -> None:
     p_grpo.add_argument("--run-name", type=str, default="gemma4-e2b-vla-grpo")
     p_grpo.add_argument("--rounds", type=int, default=40)
     p_grpo.add_argument("--group-size", type=int, default=6)
-    p_grpo.add_argument("--replan-steps", type=int, default=4)
-    p_grpo.add_argument("--temperature", type=float, default=0.35)
-    p_grpo.add_argument("--top-k", type=int, default=8)
+    p_grpo.add_argument("--replan-steps", type=int, default=2)
+    p_grpo.add_argument("--temperature", type=float, default=0.20)
+    p_grpo.add_argument("--top-k", type=int, default=4)
     p_grpo.add_argument("--kl-beta", type=float, default=0.02)
 
     args = parser.parse_args()
@@ -196,7 +198,12 @@ def main() -> None:
         # Download directly onto 3 TB local NVMe via parallel hf-xet (~850 MB/s, ~90s for all 130 tasks)
         libero_dirs_arg = ",".join(f"/tmp/libero_nvme/{s}" for s in suite_list)
         dl_checks = f"mkdir -p /tmp/libero_nvme && {_snapshot_download_cmd(suite_list, local_dir='/tmp/libero_nvme')}"
-        init_flag = f"--init_from_vla_checkpoint=/outputs/{args.init_ckpt}" if args.init_ckpt else ""
+        if args.init_ckpt:
+            dl_checks += f"\nrm -rf /tmp/init_vla_ckpt && cp -r /outputs/{args.init_ckpt} /tmp/init_vla_ckpt"
+            init_flag = "--init_from_vla_checkpoint=/tmp/init_vla_ckpt"
+        else:
+            init_flag = ""
+        crop_flag = "--random_crop" if args.random_crop else ""
         hub_flag = f"--hub_repo={args.hub_repo}" if args.hub_repo else ""
         n_gpus = max(1, FLAVOR_GPUS.get(args.flavor, 1))
         launcher = (
@@ -214,6 +221,7 @@ def main() -> None:
   --image_size=224 \\
   --unfreeze_vision_top_layers=6 \\
   --ce_sigma={args.ce_sigma} \\
+  --l1_weight={args.l1_weight} \\
   --batch_size={per_gpu_bs} \\
   --grad_accum=1 \\
   --learning_rate={args.learning_rate} \\
@@ -222,7 +230,7 @@ def main() -> None:
   --eval_steps={args.eval_steps} \\
   --save_steps={args.eval_steps} \\
   --max_eval_samples={args.max_eval_samples} \\
-  {init_flag} {hub_flag}
+  {crop_flag} {init_flag} {hub_flag}
 """
         _submit(
             name=f"vla-{args.run_name}",

@@ -119,9 +119,9 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=40)
     parser.add_argument("--group_size", type=int, default=6)
     parser.add_argument("--image_size", type=int, default=224)
-    parser.add_argument("--replan_steps", type=int, default=4)
-    parser.add_argument("--temperature", type=float, default=0.35)
-    parser.add_argument("--top_k", type=int, default=8)
+    parser.add_argument("--replan_steps", type=int, default=2)
+    parser.add_argument("--temperature", type=float, default=0.20)
+    parser.add_argument("--top_k", type=int, default=4)
     parser.add_argument("--kl_beta", type=float, default=0.02)
     parser.add_argument("--clip_eps", type=float, default=0.2)
     parser.add_argument("--learning_rate", type=float, default=2e-5)
@@ -151,15 +151,31 @@ def main() -> None:
     suite = benchmark.get_benchmark_dict()["libero_spatial"]()
     task_ids = [int(x) for x in args.task_ids.split(",") if x.strip()]
     task_success_ema = {tid: 0.5 for tid in task_ids}
+    task_visits = {tid: 0 for tid in task_ids}
+    last_tid: int | None = None
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     codec.save(args.output_dir / "action_codec.json")
 
     for r in range(1, args.rounds + 1):
-        # Oversample harder tasks (lower EMA success gets higher weight)
-        weights = np.array([max(0.1, 1.05 - task_success_ema[tid]) for tid in task_ids], dtype=np.float64)
-        weights /= weights.sum()
-        tid = int(np.random.choice(task_ids, p=weights))
+        # First full pass visits every task round-robin so EMA estimates are grounded;
+        # afterward focus on learnable / non-saturated tasks (no back-to-back repeats).
+        if r <= len(task_ids):
+            tid = task_ids[r - 1]
+        else:
+            candidates = [t for t in task_ids if t != last_tid] or task_ids
+            # Prioritize borderline tasks (0.05..0.85) + gently cover under-visited tasks
+            raw_w = []
+            for t in candidates:
+                ema = task_success_ema[t]
+                # Peak weight around 0.2–0.7 where GRPO has strong positive+negative signal; still explore 0.0 tasks
+                w = max(0.15, 1.0 - 0.8 * ema) / (1.0 + 0.15 * task_visits[t])
+                raw_w.append(w)
+            weights = np.array(raw_w, dtype=np.float64)
+            weights /= weights.sum()
+            tid = int(np.random.choice(candidates, p=weights))
+        last_tid = tid
+        task_visits[tid] += 1
 
         task = suite.get_task(tid)
         init_states = load_task_init_states(suite, tid)
