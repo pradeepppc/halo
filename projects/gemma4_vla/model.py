@@ -294,8 +294,9 @@ class Gemma4ParallelActionModel(nn.Module):
         bsz = inputs_embeds.size(0)
         embed_dtype = inputs_embeds.dtype
 
-        # Append 1 proprioception token + 56 learned action-query tokens
-        proprio_tok = self.proprio_proj(proprio.float()).to(embed_dtype).unsqueeze(1)  # (B, 1, D)
+        # Append 1 proprioception token + 56 learned action-query tokens (match FSDP2 param dtype)
+        proprio_dtype = self.proprio_proj[0].weight.dtype
+        proprio_tok = self.proprio_proj(proprio.to(proprio_dtype)).to(embed_dtype).unsqueeze(1)  # (B, 1, D)
         queries = self.action_queries.to(embed_dtype).expand(bsz, -1, -1)  # (B, 56, D)
 
         full_embeds = torch.cat([inputs_embeds, proprio_tok, queries], dim=1)
@@ -334,14 +335,15 @@ class Gemma4ParallelActionModel(nn.Module):
             lang_kwargs["per_layer_inputs"] = per_layer_inputs
         outputs = lang_model(**lang_kwargs)
 
-        action_hidden = self.action_norm(outputs.last_hidden_state[:, -self.num_queries :, :].float())
+        head_dtype = self.action_norm.weight.dtype
+        action_hidden = self.action_norm(outputs.last_hidden_state[:, -self.num_queries :, :].to(head_dtype))
         action_hidden = action_hidden.view(bsz, self.horizon, NUM_TOTAL_DOFS, self.hidden_size)
 
         cont_logits = torch.stack(
             [self.cont_heads[d](action_hidden[:, :, d, :]) for d in range(NUM_CONT_DOFS)],
             dim=2,
-        )  # (B, H, 6, 256)
-        gripper_logits = self.gripper_head(action_hidden[:, :, 6, :])  # (B, H, 2)
+        ).float()  # (B, H, 6, 256) in fp32 for stable softmax/CE
+        gripper_logits = self.gripper_head(action_hidden[:, :, 6, :]).float()  # (B, H, 2)
 
         loss: torch.Tensor | None = None
         metrics: dict[str, torch.Tensor] = {}
