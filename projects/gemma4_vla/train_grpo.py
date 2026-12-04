@@ -48,7 +48,7 @@ def rollout_grpo_episode(
     replan_steps: int,
     temperature: float,
     top_k: int,
-    max_steps: int = 200,
+    max_steps: int = 250,
 ) -> tuple[list[ChunkTransition], float, bool]:
     """Collect one stochastic closed-loop episode and return (transitions, reward, success)."""
     env.reset()
@@ -136,6 +136,10 @@ def main() -> None:
         device=device,
         is_trainable=True,
     )
+    policy.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    for p in policy.backbone.parameters():
+        if p.requires_grad:
+            p.data = p.data.float()
     ref_model = Gemma4ParallelActionModel.from_vla_checkpoint(args.sft_checkpoint, device=device)
     ref_model.eval()
     ref_model.requires_grad_(False)
@@ -212,10 +216,13 @@ def main() -> None:
                     ref_out = ref_model(**batch)
                     ref_lp = chunk_log_prob(ref_out.cont_logits, ref_out.gripper_logits, c_bins, g_cls)
 
-                ratio = torch.exp(new_lp - tr.old_log_prob)
+                # Length-normalized per-token ratio & KL over the 56 action tokens (H=8 x 7 DoF)
+                n_tok = float(policy.num_queries)
+                log_ratio = (new_lp - tr.old_log_prob) / n_tok
+                ratio = torch.exp(log_ratio.clamp(-10.0, 10.0))
                 surr1 = ratio * adv_t
                 surr2 = torch.clamp(ratio, 1.0 - args.clip_eps, 1.0 + args.clip_eps) * adv_t
-                kl = (new_lp - ref_lp).pow(2) * 0.5
+                kl = ((new_lp - ref_lp) / n_tok).pow(2) * 0.5
                 step_loss = (-torch.minimum(surr1, surr2) + args.kl_beta * kl).mean() / max(1, total_steps)
                 step_loss.backward()
                 total_loss_val += float(step_loss.item())

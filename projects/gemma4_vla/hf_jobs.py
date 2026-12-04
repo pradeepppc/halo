@@ -264,8 +264,9 @@ def main() -> None:
         )
     elif args.cmd == "grpo":
         script = f"""
+rm -rf /tmp/grpo_sft_ckpt && cp -r /outputs/{args.sft_ckpt} /tmp/grpo_sft_ckpt
 python -m projects.gemma4_vla.train_grpo \\
-  --sft_checkpoint=/outputs/{args.sft_ckpt} \\
+  --sft_checkpoint=/tmp/grpo_sft_ckpt \\
   --output_dir=/outputs/checkpoints/{args.run_name} \\
   --rounds={args.rounds} \\
   --group_size={args.group_size} \\
