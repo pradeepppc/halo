@@ -151,6 +151,7 @@ def main() -> None:
     parser.add_argument("--max_steps", type=int, default=-1)
     parser.add_argument("--eval_steps", type=int, default=250)
     parser.add_argument("--save_steps", type=int, default=250)
+    parser.add_argument("--max_eval_samples", type=int, default=2000)
     parser.add_argument("--resume_from_checkpoint", type=str, default="")
     parser.add_argument("--modal_volume_name", type=str, default="")
     parser.add_argument("--hub_repo", type=str, default="")
@@ -160,6 +161,10 @@ def main() -> None:
     libero_dirs = [Path(p.strip()) for p in args.libero_dir.split(",") if p.strip()]
     print(f"Indexing LIBERO suites from {[str(d) for d in libero_dirs]} ...", flush=True)
     train_refs, val_refs, fitted_codec = index_libero_spatial(libero_dirs)
+    if args.max_eval_samples > 0 and len(val_refs) > args.max_eval_samples:
+        # Uniform stride keeps all tasks proportionally represented in val_refs
+        stride = max(1, len(val_refs) // args.max_eval_samples)
+        val_refs = val_refs[::stride][: args.max_eval_samples]
     print(f"Indexed {len(train_refs)} train frames and {len(val_refs)} held-out val frames.", flush=True)
 
     if args.init_from_vla_checkpoint is not None and (args.init_from_vla_checkpoint / "action_codec.json").exists():

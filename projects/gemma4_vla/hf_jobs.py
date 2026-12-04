@@ -28,8 +28,23 @@ from huggingface_hub import HfApi, Volume, get_token, run_job
 LOCAL_PROJECT_DIR = Path(__file__).resolve().parent
 
 FLAVOR_IMAGE = {
+    "cpu-upgrade": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
     "h200": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+    "h200x2": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+    "h200x4": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
     "rtx-pro-6000": "public.ecr.aws/whitecircle/halo:blackwell-1.3.0",
+    "rtx-pro-6000x2": "public.ecr.aws/whitecircle/halo:blackwell-1.3.0",
+    "rtx-pro-6000x4": "public.ecr.aws/whitecircle/halo:blackwell-1.3.0",
+}
+
+FLAVOR_GPUS = {
+    "cpu-upgrade": 0,
+    "h200": 1,
+    "h200x2": 2,
+    "h200x4": 4,
+    "rtx-pro-6000": 1,
+    "rtx-pro-6000x2": 2,
+    "rtx-pro-6000x4": 4,
 }
 
 BOOTSTRAP_SH = """
@@ -116,8 +131,8 @@ def main() -> None:
     parser.add_argument("--flavor", type=str, default="h200", choices=list(FLAVOR_IMAGE.keys()))
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_prep = sub.add_parser("prepare-libero", help="Download LIBERO HDF5 suites into the HF bucket.")
-    p_prep.add_argument("--suites", type=str, default="libero_spatial,libero_object,libero_goal,libero_10")
+    p_prep = sub.add_parser("prepare-libero", help="Download LIBERO HDF5 suites into the HF bucket (runs on cpu-upgrade).")
+    p_prep.add_argument("--suites", type=str, default="libero_spatial,libero_object,libero_goal,libero_10,libero_90")
 
     p_sft = sub.add_parser("sft-polish", help="Run Halo SFT (fresh or warm-start polish) on HF Jobs.")
     p_sft.add_argument("--suites", type=str, default="libero_spatial")
@@ -127,7 +142,9 @@ def main() -> None:
     p_sft.add_argument("--learning-rate", type=float, default=5e-5)
     p_sft.add_argument("--ce-sigma", type=float, default=0.5)
     p_sft.add_argument("--num-epochs", type=float, default=1.0)
-    p_sft.add_argument("--eval-steps", type=int, default=350)
+    p_sft.add_argument("--eval-steps", type=int, default=500)
+    p_sft.add_argument("--max-eval-samples", type=int, default=2000)
+    p_sft.add_argument("--timeout", type=str, default="6h")
     p_sft.add_argument("--hub-repo", type=str, default="")
 
     p_ev = sub.add_parser("eval", help="Run closed-loop LIBERO MuJoCo EGL eval on HF Jobs.")
@@ -162,7 +179,7 @@ def main() -> None:
         _submit(
             name="vla-prepare-libero",
             script=dl_cmds,
-            flavor=args.flavor,
+            flavor="cpu-upgrade",
             timeout="1h",
             bucket=args.bucket,
             user=user,
@@ -180,28 +197,36 @@ def main() -> None:
         )
         init_flag = f"--init_from_vla_checkpoint=/outputs/{args.init_ckpt}" if args.init_ckpt else ""
         hub_flag = f"--hub_repo={args.hub_repo}" if args.hub_repo else ""
+        n_gpus = max(1, FLAVOR_GPUS.get(args.flavor, 1))
+        launcher = (
+            f"torchrun --nproc_per_node={n_gpus} -m projects.gemma4_vla.train_sft"
+            if n_gpus > 1
+            else "python -m projects.gemma4_vla.train_sft"
+        )
+        per_gpu_bs = max(1, args.batch_size // n_gpus)
         script = f"""
 {dl_checks}
-python -m projects.gemma4_vla.train_sft \\
+{launcher} \\
   --model_id=google/gemma-4-E2B-it \\
   --libero_dir={libero_dirs_arg} \\
   --output_dir=/outputs/checkpoints/{args.run_name} \\
   --image_size=224 \\
   --unfreeze_vision_top_layers=6 \\
   --ce_sigma={args.ce_sigma} \\
-  --batch_size={args.batch_size} \\
+  --batch_size={per_gpu_bs} \\
   --grad_accum=1 \\
   --learning_rate={args.learning_rate} \\
   --num_epochs={args.num_epochs} \\
   --eval_steps={args.eval_steps} \\
   --save_steps={args.eval_steps} \\
+  --max_eval_samples={args.max_eval_samples} \\
   {init_flag} {hub_flag}
 """
         _submit(
             name=f"vla-{args.run_name}",
             script=script,
             flavor=args.flavor,
-            timeout="3h",
+            timeout=args.timeout,
             bucket=args.bucket,
             user=user,
             token=token,
