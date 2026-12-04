@@ -135,8 +135,10 @@ def main() -> None:
     parser.add_argument("--image_size", type=int, default=224)
     parser.add_argument("--lora_r", type=int, default=16)
     parser.add_argument("--unfreeze_vision_top_layers", type=int, default=6)
-    parser.add_argument("--ce_sigma", type=float, default=1.5)
+    parser.add_argument("--ce_sigma", type=float, default=0.5)
     parser.add_argument("--l1_weight", type=float, default=5.0)
+    parser.add_argument("--random_crop", action="store_true")
+    parser.add_argument("--init_from_vla_checkpoint", type=Path, default=None)
     parser.add_argument("--batch_size", type=int, default=8)
     parser.add_argument("--grad_accum", type=int, default=4)
     parser.add_argument("--learning_rate", type=float, default=2e-4)
@@ -158,18 +160,34 @@ def main() -> None:
     codec.save(args.output_dir / "action_codec.json")
 
     processor = AutoProcessor.from_pretrained(args.model_id)
-    train_ds = LiberoSpatialDataset(train_refs, codec, image_size=args.image_size, augment=True)
+    train_ds = LiberoSpatialDataset(
+        train_refs,
+        codec,
+        image_size=args.image_size,
+        augment=True,
+        random_crop=args.random_crop,
+    )
     val_ds = LiberoSpatialDataset(val_refs, codec, image_size=args.image_size, augment=False)
     collator = ParallelActionCollator(processor)
 
-    model = Gemma4ParallelActionModel(
-        model_id=args.model_id,
-        lora_r=args.lora_r,
-        unfreeze_vision_top_layers=args.unfreeze_vision_top_layers,
-        ce_sigma=args.ce_sigma,
-        l1_weight=args.l1_weight,
-        gradient_checkpointing=True,
-    )
+    if args.init_from_vla_checkpoint is not None:
+        print(f"Warm-starting Gemma4ParallelActionModel from {args.init_from_vla_checkpoint}", flush=True)
+        model = Gemma4ParallelActionModel.from_vla_checkpoint(args.init_from_vla_checkpoint, device="cpu")
+        model.ce_sigma = args.ce_sigma
+        model.l1_weight = args.l1_weight
+        model.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        for p in model.backbone.parameters():
+            if p.requires_grad:
+                p.data = p.data.float()
+    else:
+        model = Gemma4ParallelActionModel(
+            model_id=args.model_id,
+            lora_r=args.lora_r,
+            unfreeze_vision_top_layers=args.unfreeze_vision_top_layers,
+            ce_sigma=args.ce_sigma,
+            l1_weight=args.l1_weight,
+            gradient_checkpointing=True,
+        )
     print("Trainable param summary:", json.dumps(model.trainable_param_summary()), flush=True)
 
     training_args = TrainingArguments(

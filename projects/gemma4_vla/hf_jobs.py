@@ -1,0 +1,243 @@
+"""HuggingFace Jobs launcher for Halo 1.3.0 Gemma 4 E2B VLA on LIBERO-Spatial.
+
+Runs on HuggingFace Jobs using Halo's official ECR Public images (`hopper-1.3.0` for H200,
+`blackwell-1.3.0` for RTX PRO 6000) and persists checkpoints/datasets in a private HF Storage Bucket.
+
+One-time setup:
+    uvx --from "huggingface_hub>=1.8.0" hf auth login
+    uvx --from "huggingface_hub>=1.8.0" hf buckets create halo-runs --private
+
+Examples:
+    uvx --from "huggingface_hub>=1.8.0" python projects/gemma4_vla/hf_jobs.py prepare-libero
+    uvx --from "huggingface_hub>=1.8.0" python projects/gemma4_vla/hf_jobs.py sft-polish \
+        --init-ckpt checkpoints/gemma4-e2b-vla-sft-3ep/best --run-name gemma4-e2b-vla-polish
+    uvx --from "huggingface_hub>=1.8.0" python projects/gemma4_vla/hf_jobs.py eval \
+        --ckpt checkpoints/gemma4-e2b-vla-polish/best --trials 10
+    uvx --from "huggingface_hub>=1.8.0" python projects/gemma4_vla/hf_jobs.py grpo \
+        --sft-ckpt checkpoints/gemma4-e2b-vla-polish/best --rounds 40
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+
+from huggingface_hub import HfApi, Volume, get_token, run_job
+
+LOCAL_PROJECT_DIR = Path(__file__).resolve().parent
+
+FLAVOR_IMAGE = {
+    "h200": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+    "rtx-pro-6000": "public.ecr.aws/whitecircle/halo:blackwell-1.3.0",
+}
+
+BOOTSTRAP_SH = """
+set -euo pipefail
+export PYTHONPATH="/workspace:/outputs/code:/opt/LIBERO"
+export MUJOCO_GL=egl
+export PYOPENGL_PLATFORM=egl
+export HF_HOME=/outputs/hf
+export HF_DATASETS_CACHE=/outputs/hf/datasets
+export TMPDIR=/tmp
+mkdir -p /outputs/hf/datasets /outputs/checkpoints /outputs/libero_spatial /outputs/evals ~/.libero
+cat > ~/.libero/config.yaml <<'EOF'
+benchmark_root: /opt/LIBERO/libero/libero
+bddl_files: /opt/LIBERO/libero/libero/bddl_files
+init_states: /opt/LIBERO/libero/libero/init_files
+datasets: /outputs
+assets: /opt/LIBERO/libero/libero/assets
+EOF
+
+# Install headless MuJoCo 3.2.7 + LIBERO + robosuite into the container
+apt-get update -qq && apt-get install -y -qq libegl1 libgl1 libgles2 libosmesa6-dev patchelf git >/dev/null
+pip install -q 'mujoco==3.2.7' 'h5py>=3.11' 'robosuite==1.4.1' 'bddl' 'easydict' 'cloudpickle' 'gym' 'einops' 'matplotlib' 'imageio' 'termcolor' 'scipy'
+if [ ! -d /opt/LIBERO ]; then
+  git clone -q --depth 1 https://github.com/Lifelong-Robot-Learning/LIBERO.git /opt/LIBERO
+  pip install -q --no-deps -e /opt/LIBERO
+fi
+"""
+
+
+def _get_user_and_token() -> tuple[str, str]:
+    token = os.environ.get("HF_TOKEN") or get_token()
+    if not token:
+        raise RuntimeError(
+            "Not logged in to HuggingFace. Run: uvx --from 'huggingface_hub>=1.8.0' hf auth login"
+        )
+    api = HfApi(token=token)
+    who = api.whoami()
+    return str(who["name"]), token
+
+
+def _sync_code_to_bucket(user: str, bucket: str, token: str) -> None:
+    """Sync local `projects/gemma4_vla` into the HF bucket at `code/projects/gemma4_vla`."""
+    api = HfApi(token=token)
+    bucket_id = f"{user}/{bucket}"
+    for path in sorted(LOCAL_PROJECT_DIR.glob("*.py")):
+        api.batch_bucket_files(
+            bucket_id=bucket_id,
+            add=[(str(path), f"code/projects/gemma4_vla/{path.name}")],
+        )
+    print(f"Synced projects/gemma4_vla/*.py -> hf://buckets/{bucket_id}/code/projects/gemma4_vla/")
+
+
+def _submit(
+    *,
+    name: str,
+    script: str,
+    flavor: str,
+    timeout: str,
+    bucket: str,
+    user: str,
+    token: str,
+) -> None:
+    image = FLAVOR_IMAGE[flavor]
+    full_cmd = BOOTSTRAP_SH + "\n" + script.strip() + "\n"
+    job = run_job(
+        image=image,
+        command=["bash", "-lc", full_cmd],
+        flavor=flavor,
+        timeout=timeout,
+        name=name,
+        env={
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+            "CUDA_DEVICE_MAX_CONNECTIONS": "1",
+            "HF_HOME": "/outputs/hf",
+        },
+        secrets={"HF_TOKEN": token},
+        volumes=[Volume(type="bucket", source=f"{user}/{bucket}", mount_path="/outputs")],
+        token=token,
+    )
+    print(f"Submitted HF Job: {job.id}")
+    print(f"Dashboard:        {job.url}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Submit Halo Gemma 4 VLA jobs to HuggingFace Jobs.")
+    parser.add_argument("--bucket", type=str, default="halo-runs")
+    parser.add_argument("--flavor", type=str, default="h200", choices=list(FLAVOR_IMAGE.keys()))
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("prepare-libero", help="Download libero_spatial HDF5 files into the HF bucket.")
+
+    p_sft = sub.add_parser("sft-polish", help="Run Stage 2 Precision SFT Polish on HF Jobs.")
+    p_sft.add_argument("--init-ckpt", type=str, default="checkpoints/gemma4-e2b-vla-sft-3ep/best")
+    p_sft.add_argument("--run-name", type=str, default="gemma4-e2b-vla-polish")
+    p_sft.add_argument("--batch-size", type=int, default=32)
+    p_sft.add_argument("--learning-rate", type=float, default=5e-5)
+    p_sft.add_argument("--ce-sigma", type=float, default=0.5)
+    p_sft.add_argument("--num-epochs", type=float, default=1.0)
+    p_sft.add_argument("--eval-steps", type=int, default=350)
+    p_sft.add_argument("--hub-repo", type=str, default="")
+
+    p_ev = sub.add_parser("eval", help="Run closed-loop LIBERO MuJoCo EGL eval on HF Jobs.")
+    p_ev.add_argument("--ckpt", type=str, required=True)
+    p_ev.add_argument("--suite", type=str, default="libero_spatial")
+    p_ev.add_argument("--trials", type=int, default=10)
+    p_ev.add_argument("--replan-steps", type=int, default=2)
+    p_ev.add_argument("--decode-mode", type=str, default="local_exp")
+    p_ev.add_argument("--output-name", type=str, default="eval_hf.json")
+
+    p_grpo = sub.add_parser("grpo", help="Run Stage 3 Online GRPO RL on HF Jobs.")
+    p_grpo.add_argument("--sft-ckpt", type=str, required=True)
+    p_grpo.add_argument("--run-name", type=str, default="gemma4-e2b-vla-grpo")
+    p_grpo.add_argument("--rounds", type=int, default=40)
+    p_grpo.add_argument("--group-size", type=int, default=6)
+    p_grpo.add_argument("--replan-steps", type=int, default=4)
+    p_grpo.add_argument("--temperature", type=float, default=0.35)
+    p_grpo.add_argument("--top-k", type=int, default=8)
+    p_grpo.add_argument("--kl-beta", type=float, default=0.02)
+
+    args = parser.parse_args()
+    user, token = _get_user_and_token()
+    _sync_code_to_bucket(user, args.bucket, token)
+
+    if args.cmd == "prepare-libero":
+        script = (
+            "printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py "
+            "--download-dir /outputs --datasets libero_spatial --use-huggingface"
+        )
+        _submit(
+            name="vla-prepare-libero",
+            script=script,
+            flavor=args.flavor,
+            timeout="30m",
+            bucket=args.bucket,
+            user=user,
+            token=token,
+        )
+    elif args.cmd == "sft-polish":
+        init_flag = f"--init_from_vla_checkpoint=/outputs/{args.init_ckpt}" if args.init_ckpt else ""
+        hub_flag = f"--hub_repo={args.hub_repo}" if args.hub_repo else ""
+        script = f"""
+python -m projects.gemma4_vla.train_sft \\
+  --model_id=google/gemma-4-E2B-it \\
+  --libero_dir=/outputs/libero_spatial \\
+  --output_dir=/outputs/checkpoints/{args.run_name} \\
+  --image_size=224 \\
+  --unfreeze_vision_top_layers=6 \\
+  --ce_sigma={args.ce_sigma} \\
+  --batch_size={args.batch_size} \\
+  --grad_accum=1 \\
+  --learning_rate={args.learning_rate} \\
+  --num_epochs={args.num_epochs} \\
+  --eval_steps={args.eval_steps} \\
+  --save_steps={args.eval_steps} \\
+  {init_flag} {hub_flag}
+"""
+        _submit(
+            name=f"vla-{args.run_name}",
+            script=script,
+            flavor=args.flavor,
+            timeout="3h",
+            bucket=args.bucket,
+            user=user,
+            token=token,
+        )
+    elif args.cmd == "eval":
+        script = f"""
+python -m projects.gemma4_vla.eval_libero \\
+  --checkpoint_dir=/outputs/{args.ckpt} \\
+  --suite={args.suite} \\
+  --trials_per_task={args.trials} \\
+  --image_size=224 \\
+  --replan_steps={args.replan_steps} \\
+  --decode_mode={args.decode_mode} \\
+  --output_json=/outputs/evals/{args.output_name}
+"""
+        _submit(
+            name=f"vla-eval-{args.suite}",
+            script=script,
+            flavor=args.flavor,
+            timeout="2h",
+            bucket=args.bucket,
+            user=user,
+            token=token,
+        )
+    elif args.cmd == "grpo":
+        script = f"""
+python -m projects.gemma4_vla.train_grpo \\
+  --sft_checkpoint=/outputs/{args.sft_ckpt} \\
+  --output_dir=/outputs/checkpoints/{args.run_name} \\
+  --rounds={args.rounds} \\
+  --group_size={args.group_size} \\
+  --image_size=224 \\
+  --replan_steps={args.replan_steps} \\
+  --temperature={args.temperature} \\
+  --top_k={args.top_k} \\
+  --kl_beta={args.kl_beta}
+"""
+        _submit(
+            name=f"vla-{args.run_name}",
+            script=script,
+            flavor=args.flavor,
+            timeout="4h",
+            bucket=args.bucket,
+            user=user,
+            token=token,
+        )
+
+
+if __name__ == "__main__":
+    main()

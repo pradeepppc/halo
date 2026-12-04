@@ -119,21 +119,26 @@ def index_libero_spatial(
     return train_refs, val_refs, codec
 
 
-def _augment_pil(img: Image.Image, image_size: int, augment: bool) -> Image.Image:
+def _augment_pil(
+    img: Image.Image,
+    image_size: int,
+    augment: bool,
+    random_crop: bool = False,
+) -> Image.Image:
     if img.size != (image_size, image_size):
         img = img.resize((image_size, image_size), Image.BICUBIC)
     if not augment:
         return img
-    # Random crop & resize (spatial shift augmentation, ~6% border)
-    pad = max(4, image_size // 28)
-    w, h = img.size
-    left = random.randint(0, pad)
-    top = random.randint(0, pad)
-    right = w - random.randint(0, pad)
-    bottom = h - random.randint(0, pad)
-    if right > left + 16 and bottom > top + 16:
-        img = img.crop((left, top, right, bottom)).resize((image_size, image_size), Image.BICUBIC)
-    # Mild brightness/contrast jitter
+    if random_crop:
+        pad = max(4, image_size // 28)
+        w, h = img.size
+        left = random.randint(0, pad)
+        top = random.randint(0, pad)
+        right = w - random.randint(0, pad)
+        bottom = h - random.randint(0, pad)
+        if right > left + 16 and bottom > top + 16:
+            img = img.crop((left, top, right, bottom)).resize((image_size, image_size), Image.BICUBIC)
+    # Mild brightness/contrast jitter (preserves exact pixel-to-action spatial geometry)
     img = ImageEnhance.Brightness(img).enhance(random.uniform(0.90, 1.10))
     img = ImageEnhance.Contrast(img).enhance(random.uniform(0.90, 1.10))
     return img
@@ -149,12 +154,14 @@ class LiberoSpatialDataset(Dataset):
         horizon: int = CHUNK_HORIZON,
         image_size: int = 224,
         augment: bool = False,
+        random_crop: bool = False,
     ) -> None:
         self.refs = refs
         self.codec = codec
         self.horizon = horizon
         self.image_size = image_size
         self.augment = augment
+        self.random_crop = random_crop
         self._handles: dict[str, h5py.File] = {}
 
     def _get_file(self, path: str) -> h5py.File:
@@ -174,8 +181,8 @@ class LiberoSpatialDataset(Dataset):
 
         front_np = flip_libero_image(np.asarray(obs["agentview_rgb"][ref.frame_idx], dtype=np.uint8))
         wrist_np = flip_libero_image(np.asarray(obs["eye_in_hand_rgb"][ref.frame_idx], dtype=np.uint8))
-        front_img = _augment_pil(Image.fromarray(front_np), self.image_size, self.augment)
-        wrist_img = _augment_pil(Image.fromarray(wrist_np), self.image_size, self.augment)
+        front_img = _augment_pil(Image.fromarray(front_np), self.image_size, self.augment, self.random_crop)
+        wrist_img = _augment_pil(Image.fromarray(wrist_np), self.image_size, self.augment, self.random_crop)
 
         proprio = self.codec.normalize_proprio(_extract_proprio(obs, ref.frame_idx))
 
