@@ -15,6 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import shutil
+import tempfile
 from typing import Any
 
 from peft import LoraConfig, PeftModel, get_peft_model
@@ -399,28 +401,56 @@ class Gemma4ParallelActionModel(nn.Module):
         )
         return {"lora_params": lora_params, "head_params": head_params, "total_trainable": lora_params + head_params}
 
-    def save_vla_checkpoint(self, out_dir: Path) -> None:
-        """Save compact ~135 MB checkpoint (LoRA adapter + action heads/queries/proprio)."""
-        out_dir.mkdir(parents=True, exist_ok=True)
-        self.backbone.save_pretrained(out_dir / "lora_adapter")
-        torch.save(
-            {
-                "proprio_proj": self.proprio_proj.state_dict(),
-                "action_queries": self.action_queries.detach().cpu(),
-                "action_norm": self.action_norm.state_dict(),
-                "cont_heads": self.cont_heads.state_dict(),
-                "gripper_head": self.gripper_head.state_dict(),
-            },
-            out_dir / "action_heads.pt",
-        )
-        meta = {
-            "model_id": self.model_id,
-            "proprio_dim": self.proprio_dim,
-            "horizon": self.horizon,
-            "num_bins": self.num_bins,
-            "unfreeze_vision_top_layers": self.unfreeze_vision_top_layers,
+    @staticmethod
+    def _to_full_cpu(t: torch.Tensor) -> torch.Tensor:
+        if hasattr(t, "full_tensor"):
+            t = t.full_tensor()
+        return t.detach().cpu()
+
+    def save_vla_checkpoint(
+        self,
+        out_dir: Path,
+        is_rank0: bool = True,
+        extra_out_dirs: list[Path] | None = None,
+    ) -> None:
+        """Save compact ~116 MB checkpoint (LoRA adapter + action heads/queries/proprio).
+
+        FSDP2-safe: ALL ranks must call this together so DTensor `full_tensor()` collectives
+        complete without deadlocking; only rank 0 writes files (staged on local NVMe first).
+        """
+        lora_sd: dict[str, torch.Tensor] = {}
+        for name, param in self.backbone.named_parameters():
+            if param.requires_grad:
+                lora_sd[name] = self._to_full_cpu(param)
+
+        heads_payload = {
+            "proprio_proj": {k: self._to_full_cpu(v) for k, v in self.proprio_proj.state_dict().items()},
+            "action_queries": self._to_full_cpu(self.action_queries),
+            "action_norm": {k: self._to_full_cpu(v) for k, v in self.action_norm.state_dict().items()},
+            "cont_heads": {k: self._to_full_cpu(v) for k, v in self.cont_heads.state_dict().items()},
+            "gripper_head": {k: self._to_full_cpu(v) for k, v in self.gripper_head.state_dict().items()},
         }
-        (out_dir / "vla_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+        if is_rank0:
+            with tempfile.TemporaryDirectory(prefix="vla_ckpt_") as tmp_str:
+                tmp_dir = Path(tmp_str)
+                self.backbone.save_pretrained(tmp_dir / "lora_adapter", state_dict=lora_sd)
+                torch.save(heads_payload, tmp_dir / "action_heads.pt")
+                meta = {
+                    "model_id": self.model_id,
+                    "proprio_dim": self.proprio_dim,
+                    "horizon": self.horizon,
+                    "num_bins": self.num_bins,
+                    "unfreeze_vision_top_layers": self.unfreeze_vision_top_layers,
+                }
+                (tmp_dir / "vla_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+                targets = [out_dir, *(extra_out_dirs or [])]
+                for dst in targets:
+                    dst.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(tmp_dir, dst, dirs_exist_ok=True)
+
+        if torch.distributed.is_available() and torch.distributed.is_initialized():
+            torch.distributed.barrier()
 
     @classmethod
     def from_vla_checkpoint(

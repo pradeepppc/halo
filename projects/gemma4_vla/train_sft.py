@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -95,20 +96,47 @@ class VlaCheckpointCallback(TrainerCallback):
             print("[checkpoint] Committed Modal Volume.", flush=True)
 
     def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
-        if not state.is_world_process_zero or not metrics or model is None:
+        if model is None:
             return
-        l1 = metrics.get("eval_l1_exp")
-        if l1 is not None and float(l1) < self.best_l1:
-            self.best_l1 = float(l1)
-            best_dir = self.output_dir / "best"
-            unwrapped = model.module if hasattr(model, "module") else model
-            unwrapped.save_vla_checkpoint(best_dir)
-            self.codec.save(best_dir / "action_codec.json")
-            (best_dir / "best_metrics.json").write_text(
-                json.dumps({"step": state.global_step, **{k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))}}, indent=2),
-                encoding="utf-8",
-            )
-            print(f"[checkpoint] New best eval_l1_exp={self.best_l1:.5f} at step {state.global_step} -> {best_dir}", flush=True)
+        is_rank0 = state.is_world_process_zero
+        is_best = False
+        if is_rank0 and metrics:
+            l1 = metrics.get("eval_l1_exp")
+            if l1 is not None and float(l1) < self.best_l1:
+                self.best_l1 = float(l1)
+                is_best = True
+        if torch.distributed.is_available() and torch.distributed.is_initialized():
+            device = torch.cuda.current_device() if torch.cuda.is_available() else "cpu"
+            flag = torch.tensor([1 if is_best else 0], dtype=torch.int64, device=device)
+            torch.distributed.broadcast(flag, src=0)
+            is_best = bool(flag.item())
+
+        latest_dir = self.output_dir / "latest"
+        best_dir = self.output_dir / "best"
+        extra_dirs = [best_dir] if is_best else []
+        unwrapped = model.module if hasattr(model, "module") else model
+        unwrapped.save_vla_checkpoint(latest_dir, is_rank0=is_rank0, extra_out_dirs=extra_dirs)
+
+        if is_rank0:
+            self.codec.save(latest_dir / "action_codec.json")
+            if is_best:
+                self.codec.save(best_dir / "action_codec.json")
+                (best_dir / "best_metrics.json").write_text(
+                    json.dumps(
+                        {
+                            "step": state.global_step,
+                            **{k: float(v) for k, v in (metrics or {}).items() if isinstance(v, (int, float))},
+                        },
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+                print(
+                    f"[checkpoint] New best eval_l1_exp={self.best_l1:.5f} at step {state.global_step} -> {best_dir}",
+                    flush=True,
+                )
+            else:
+                print(f"[checkpoint] Saved latest VLA checkpoint at step {state.global_step} -> {latest_dir}", flush=True)
             self._commit()
 
     def on_save(self, args, state, control, **kwargs):
@@ -174,8 +202,9 @@ def main() -> None:
     else:
         codec = fitted_codec
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    codec.save(args.output_dir / "action_codec.json")
+    if int(os.environ.get("RANK", "0")) == 0:
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        codec.save(args.output_dir / "action_codec.json")
 
     processor = AutoProcessor.from_pretrained(args.model_id)
     train_ds = LiberoSpatialDataset(
@@ -227,9 +256,7 @@ def main() -> None:
         logging_steps=10,
         eval_strategy="steps",
         eval_steps=args.eval_steps,
-        save_strategy="steps",
-        save_steps=args.save_steps,
-        save_total_limit=3,
+        save_strategy="no",
         dataloader_num_workers=4,
         remove_unused_columns=False,
         report_to="none",
@@ -256,10 +283,14 @@ def main() -> None:
         print(f"Resuming Halo SFT from {resume_path}", flush=True)
     trainer.train(resume_from_checkpoint=resume_path)
     final_dir = args.output_dir / "final"
-    trainer.save_model(str(final_dir))
-    print(f"Saved final VLA checkpoint to {final_dir}", flush=True)
+    unwrapped = trainer.accelerator.unwrap_model(trainer.model) if hasattr(trainer, "accelerator") else trainer.model
+    is_rank0 = trainer.is_world_process_zero()
+    unwrapped.save_vla_checkpoint(final_dir, is_rank0=is_rank0)
+    if is_rank0:
+        codec.save(final_dir / "action_codec.json")
+        print(f"Saved final VLA checkpoint to {final_dir}", flush=True)
 
-    if args.hub_repo:
+    if args.hub_repo and is_rank0:
         from huggingface_hub import HfApi
 
         upload_src = args.output_dir / "best" if (args.output_dir / "best").exists() else final_dir
