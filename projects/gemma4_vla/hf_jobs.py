@@ -171,6 +171,10 @@ def main() -> None:
         init_flag = f"--init_from_vla_checkpoint=/outputs/{args.init_ckpt}" if args.init_ckpt else ""
         hub_flag = f"--hub_repo={args.hub_repo}" if args.hub_repo else ""
         script = f"""
+if [ "$(ls /outputs/libero_spatial/*_demo.hdf5 2>/dev/null | wc -l)" -lt 10 ]; then
+  printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py \\
+    --download-dir /outputs --datasets libero_spatial --use-huggingface
+fi
 python -m projects.gemma4_vla.train_sft \\
   --model_id=google/gemma-4-E2B-it \\
   --libero_dir=/outputs/libero_spatial \\
