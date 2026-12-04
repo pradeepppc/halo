@@ -234,18 +234,27 @@ def main() -> None:
             token=token,
         )
     elif args.cmd == "eval":
-        script = f"""
-python -m projects.gemma4_vla.eval_libero \\
-  --checkpoint_dir=/outputs/{args.ckpt} \\
-  --suite={args.suite} \\
-  --trials_per_task={args.trials} \\
-  --image_size=224 \\
-  --replan_steps={args.replan_steps} \\
-  --decode_mode={args.decode_mode} \\
-  --output_json=/outputs/evals/{args.output_name}
-"""
+        suite_list = [s.strip() for s in args.suite.split(",") if s.strip()]
+        out_stem = args.output_name[:-5] if args.output_name.endswith(".json") else args.output_name
+        eval_lines = [
+            "rm -rf /tmp/eval_ckpt && cp -r /outputs/" + args.ckpt + " /tmp/eval_ckpt",
+        ]
+        for s in suite_list:
+            out_file = f"{out_stem}_{s}.json" if len(suite_list) > 1 else args.output_name
+            eval_lines.append(
+                f"python -m projects.gemma4_vla.eval_libero \\\n"
+                f"  --checkpoint_dir=/tmp/eval_ckpt \\\n"
+                f"  --suite={s} \\\n"
+                f"  --trials_per_task={args.trials} \\\n"
+                f"  --image_size=224 \\\n"
+                f"  --replan_steps={args.replan_steps} \\\n"
+                f"  --decode_mode={args.decode_mode} \\\n"
+                f"  --output_json=/outputs/evals/{out_file}"
+            )
+        script = "\n".join(eval_lines)
+        job_suffix = "all4" if len(suite_list) > 1 else suite_list[0]
         _submit(
-            name=f"vla-eval-{args.suite}",
+            name=f"vla-eval-{job_suffix}",
             script=script,
             flavor=args.flavor,
             timeout="2h",
