@@ -94,13 +94,13 @@ def _sync_code_to_bucket(user: str, bucket: str, token: str) -> None:
     print(f"Synced {len(uploads)} files -> hf://buckets/{bucket_id}/code/projects/gemma4_vla/")
 
 
-def _snapshot_download_cmd(suites: list[str]) -> str:
-    """Download LIBERO HDF5 suites directly from `yifengzhu-hf/LIBERO-datasets` (avoids upstream libero_100 bug)."""
+def _snapshot_download_cmd(suites: list[str], local_dir: str = "/outputs") -> str:
+    """Download LIBERO HDF5 suites directly from `yifengzhu-hf/LIBERO-datasets` via parallel hf-xet (~850 MB/s)."""
     patterns = [f"{s}/*" for s in suites]
     return (
         "python -c \"from huggingface_hub import snapshot_download; "
         f"snapshot_download('yifengzhu-hf/LIBERO-datasets', repo_type='dataset', "
-        f"allow_patterns={patterns!r}, local_dir='/outputs')\""
+        f"allow_patterns={patterns!r}, local_dir={local_dir!r})\""
     )
 
 
@@ -193,15 +193,9 @@ def main() -> None:
         )
     elif args.cmd == "sft-polish":
         suite_list = [s.strip() for s in args.suites.split(",") if s.strip()]
-        # Stage HDF5 files onto local NVMe (/tmp/libero_nvme) so indexing & DataLoader avoid FUSE latency
+        # Download directly onto 3 TB local NVMe via parallel hf-xet (~850 MB/s, ~90s for all 130 tasks)
         libero_dirs_arg = ",".join(f"/tmp/libero_nvme/{s}" for s in suite_list)
-        dl_checks = "\n".join(
-            f'if [ "$(ls /outputs/{s}/*_demo.hdf5 2>/dev/null | wc -l)" -lt 1 ]; then\n'
-            f"  {_snapshot_download_cmd([s])}\n"
-            f"fi\n"
-            f"mkdir -p /tmp/libero_nvme/{s} && cp -n /outputs/{s}/*_demo.hdf5 /tmp/libero_nvme/{s}/"
-            for s in suite_list
-        )
+        dl_checks = f"mkdir -p /tmp/libero_nvme && {_snapshot_download_cmd(suite_list, local_dir='/tmp/libero_nvme')}"
         init_flag = f"--init_from_vla_checkpoint=/outputs/{args.init_ckpt}" if args.init_ckpt else ""
         hub_flag = f"--hub_repo={args.hub_repo}" if args.hub_repo else ""
         n_gpus = max(1, FLAVOR_GPUS.get(args.flavor, 1))
