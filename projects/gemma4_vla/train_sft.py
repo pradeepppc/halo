@@ -95,7 +95,7 @@ class VlaCheckpointCallback(TrainerCallback):
             print("[checkpoint] Committed Modal Volume.", flush=True)
 
     def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
-        if not metrics or model is None:
+        if not state.is_world_process_zero or not metrics or model is None:
             return
         l1 = metrics.get("eval_l1_exp")
         if l1 is not None and float(l1) < self.best_l1:
@@ -112,7 +112,8 @@ class VlaCheckpointCallback(TrainerCallback):
             self._commit()
 
     def on_save(self, args, state, control, **kwargs):
-        self._commit()
+        if state.is_world_process_zero:
+            self._commit()
 
 
 def _resolve_resume_path(output_dir: Path, resume_arg: str) -> str | None:
