@@ -131,7 +131,11 @@ def main() -> None:
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     codec = ActionCodec.load(args.sft_checkpoint / "action_codec.json")
-    policy = Gemma4ParallelActionModel.from_vla_checkpoint(args.sft_checkpoint, device=device)
+    policy = Gemma4ParallelActionModel.from_vla_checkpoint(
+        args.sft_checkpoint,
+        device=device,
+        is_trainable=True,
+    )
     ref_model = Gemma4ParallelActionModel.from_vla_checkpoint(args.sft_checkpoint, device=device)
     ref_model.eval()
     ref_model.requires_grad_(False)

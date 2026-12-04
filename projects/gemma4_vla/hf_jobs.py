@@ -71,15 +71,12 @@ def _get_user_and_token() -> tuple[str, str]:
 
 
 def _sync_code_to_bucket(user: str, bucket: str, token: str) -> None:
-    """Sync local `projects/gemma4_vla` into the HF bucket at `code/projects/gemma4_vla`."""
+    """Sync local `projects/gemma4_vla` into the HF bucket in one batched call."""
     api = HfApi(token=token)
     bucket_id = f"{user}/{bucket}"
-    for path in sorted(LOCAL_PROJECT_DIR.glob("*.py")):
-        api.batch_bucket_files(
-            bucket_id=bucket_id,
-            add=[(str(path), f"code/projects/gemma4_vla/{path.name}")],
-        )
-    print(f"Synced projects/gemma4_vla/*.py -> hf://buckets/{bucket_id}/code/projects/gemma4_vla/")
+    uploads = [(str(p), f"code/projects/gemma4_vla/{p.name}") for p in sorted(LOCAL_PROJECT_DIR.glob("*.py"))]
+    api.batch_bucket_files(bucket_id=bucket_id, add=uploads)
+    print(f"Synced {len(uploads)} files -> hf://buckets/{bucket_id}/code/projects/gemma4_vla/")
 
 
 def _submit(
@@ -119,10 +116,12 @@ def main() -> None:
     parser.add_argument("--flavor", type=str, default="h200", choices=list(FLAVOR_IMAGE.keys()))
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("prepare-libero", help="Download libero_spatial HDF5 files into the HF bucket.")
+    p_prep = sub.add_parser("prepare-libero", help="Download LIBERO HDF5 suites into the HF bucket.")
+    p_prep.add_argument("--suites", type=str, default="libero_spatial,libero_object,libero_goal,libero_10")
 
-    p_sft = sub.add_parser("sft-polish", help="Run Stage 2 Precision SFT Polish on HF Jobs.")
-    p_sft.add_argument("--init-ckpt", type=str, default="checkpoints/gemma4-e2b-vla-sft-3ep/best")
+    p_sft = sub.add_parser("sft-polish", help="Run Halo SFT (fresh or warm-start polish) on HF Jobs.")
+    p_sft.add_argument("--suites", type=str, default="libero_spatial")
+    p_sft.add_argument("--init-ckpt", type=str, default="")
     p_sft.add_argument("--run-name", type=str, default="gemma4-e2b-vla-polish")
     p_sft.add_argument("--batch-size", type=int, default=32)
     p_sft.add_argument("--learning-rate", type=float, default=5e-5)
@@ -154,30 +153,38 @@ def main() -> None:
     _sync_code_to_bucket(user, args.bucket, token)
 
     if args.cmd == "prepare-libero":
-        script = (
-            "printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py "
-            "--download-dir /outputs --datasets libero_spatial --use-huggingface"
+        suite_list = [s.strip() for s in args.suites.split(",") if s.strip()]
+        dl_cmds = "\n".join(
+            f"printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py "
+            f"--download-dir /outputs --datasets {s} --use-huggingface"
+            for s in suite_list
         )
         _submit(
             name="vla-prepare-libero",
-            script=script,
+            script=dl_cmds,
             flavor=args.flavor,
-            timeout="30m",
+            timeout="1h",
             bucket=args.bucket,
             user=user,
             token=token,
         )
     elif args.cmd == "sft-polish":
+        suite_list = [s.strip() for s in args.suites.split(",") if s.strip()]
+        libero_dirs_arg = ",".join(f"/outputs/{s}" for s in suite_list)
+        dl_checks = "\n".join(
+            f'if [ "$(ls /outputs/{s}/*_demo.hdf5 2>/dev/null | wc -l)" -lt 1 ]; then\n'
+            f"  printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py "
+            f"--download-dir /outputs --datasets {s} --use-huggingface\n"
+            f"fi"
+            for s in suite_list
+        )
         init_flag = f"--init_from_vla_checkpoint=/outputs/{args.init_ckpt}" if args.init_ckpt else ""
         hub_flag = f"--hub_repo={args.hub_repo}" if args.hub_repo else ""
         script = f"""
-if [ "$(ls /outputs/libero_spatial/*_demo.hdf5 2>/dev/null | wc -l)" -lt 10 ]; then
-  printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py \\
-    --download-dir /outputs --datasets libero_spatial --use-huggingface
-fi
+{dl_checks}
 python -m projects.gemma4_vla.train_sft \\
   --model_id=google/gemma-4-E2B-it \\
-  --libero_dir=/outputs/libero_spatial \\
+  --libero_dir={libero_dirs_arg} \\
   --output_dir=/outputs/checkpoints/{args.run_name} \\
   --image_size=224 \\
   --unfreeze_vision_top_layers=6 \\

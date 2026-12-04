@@ -68,15 +68,19 @@ class FrameRef:
 
 
 def index_libero_spatial(
-    libero_dir: Path,
+    libero_dir: Path | list[Path],
     train_demos_per_task: int = 45,
     horizon: int = CHUNK_HORIZON,
 ) -> tuple[list[FrameRef], list[FrameRef], ActionCodec]:
-    """Index all 10 LIBERO-Spatial HDF5 files into strictly demo-disjoint train/val splits
+    """Index one or more LIBERO suite directories into strictly demo-disjoint train/val splits
     and fit `ActionCodec` strictly on training frames."""
-    h5_files = sorted(libero_dir.glob("*_demo.hdf5"))
-    if not h5_files:
-        raise FileNotFoundError(f"No *_demo.hdf5 files found in {libero_dir}")
+    dirs = [libero_dir] if isinstance(libero_dir, Path) else list(libero_dir)
+    h5_files: list[Path] = []
+    for d in dirs:
+        found = sorted(d.glob("*_demo.hdf5"))
+        if not found:
+            raise FileNotFoundError(f"No *_demo.hdf5 files found in {d}")
+        h5_files.extend(found)
 
     train_refs: list[FrameRef] = []
     val_refs: list[FrameRef] = []

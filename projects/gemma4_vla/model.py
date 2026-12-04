@@ -76,10 +76,12 @@ def _resolve_lora_target_modules(
             targets.append(name)
             continue
 
-        # 2. Top-N vision encoder layers (spatial precision for tabletop bowls/rims)
+        # 2. Top-N vision encoder layers (spatial precision for tabletop bowls/rims).
+        # Gemma 4 wraps vision projections in Gemma4ClippableLinear whose inner nn.Linear is `.linear`.
         if "vision" in name and ".layers." in name:
             idx_str = name.split(".layers.", 1)[1].split(".", 1)[0]
-            if idx_str.isdigit() and int(idx_str) >= top_vision_cutoff and leaf in llm_proj_suffixes:
+            parts = name.split(".")
+            if idx_str.isdigit() and int(idx_str) >= top_vision_cutoff and any(s in parts for s in llm_proj_suffixes):
                 targets.append(name)
             continue
 
@@ -173,6 +175,11 @@ class Gemma4ParallelActionModel(nn.Module):
             )
             if not target_modules:
                 raise RuntimeError(f"Found no LoRA target modules in {model_id}")
+
+            n_vis = sum(1 for t in target_modules if "vision" in t and ".layers." in t)
+            n_proj = sum(1 for t in target_modules if "multi_modal_projector" in t or "mm_input_projection" in t or "embed_vision" in t)
+            n_llm = len(target_modules) - n_vis - n_proj
+            print(f"LoRA targets matched: vision={n_vis}, projector={n_proj}, llm={n_llm}", flush=True)
 
             lora_cfg = LoraConfig(
                 r=lora_r,
@@ -340,10 +347,13 @@ class Gemma4ParallelActionModel(nn.Module):
         metrics: dict[str, torch.Tensor] = {}
 
         if cont_bins is not None and cont_norm is not None and gripper_cls is not None:
-            # 1. Gaussian soft-label CE for 6 continuous DoFs
-            soft_targets = gaussian_soft_targets(cont_bins, num_bins=self.num_bins, sigma=self.ce_sigma)
+            # 1. Exact 1-hot CE (ce_sigma <= 0) or Gaussian soft-label CE (ce_sigma > 0) for 6 continuous DoFs
             log_probs = F.log_softmax(cont_logits, dim=-1)
-            ce_loss = -(soft_targets * log_probs).sum(dim=-1).mean()
+            if self.ce_sigma <= 0.0:
+                ce_loss = F.nll_loss(log_probs.reshape(-1, self.num_bins), cont_bins.reshape(-1))
+            else:
+                soft_targets = gaussian_soft_targets(cont_bins, num_bins=self.num_bins, sigma=self.ce_sigma)
+                ce_loss = -(soft_targets * log_probs).sum(dim=-1).mean()
 
             # 2. Differentiable expected-value L1 loss
             probs = log_probs.exp()
@@ -411,9 +421,13 @@ class Gemma4ParallelActionModel(nn.Module):
         (out_dir / "vla_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     @classmethod
-    def from_vla_checkpoint(cls, ckpt_dir: Path, device: str | torch.device = "cuda") -> "Gemma4ParallelActionModel":
+    def from_vla_checkpoint(
+        cls,
+        ckpt_dir: Path,
+        device: str | torch.device = "cuda",
+        is_trainable: bool = False,
+    ) -> "Gemma4ParallelActionModel":
         meta = json.loads((ckpt_dir / "vla_meta.json").read_text(encoding="utf-8"))
-        # Instantiate without re-initializing random LoRA, then load saved adapter + heads
         model = cls(
             model_id=meta["model_id"],
             proprio_dim=meta["proprio_dim"],
@@ -423,7 +437,11 @@ class Gemma4ParallelActionModel(nn.Module):
             gradient_checkpointing=False,
             init_lora=False,
         )
-        model.backbone = PeftModel.from_pretrained(model.backbone, ckpt_dir / "lora_adapter")
+        model.backbone = PeftModel.from_pretrained(
+            model.backbone,
+            ckpt_dir / "lora_adapter",
+            is_trainable=is_trainable,
+        )
         state = torch.load(ckpt_dir / "action_heads.pt", map_location="cpu", weights_only=True)
         model.proprio_proj.load_state_dict(state["proprio_proj"])
         model.action_queries.data.copy_(state["action_queries"])

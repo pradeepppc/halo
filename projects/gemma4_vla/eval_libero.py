@@ -49,6 +49,7 @@ def make_libero_env(task: Any, resolution: int = 256):
         camera_heights=resolution,
         camera_widths=resolution,
     )
+    env.seed(0)
     return env
 
 
@@ -103,9 +104,10 @@ def evaluate_single_trial(
     decode_mode: str = "local_exp",
     temporal_ensemble: bool = False,
     ensemble_k: float = 0.05,
-    max_steps: int = 220,
+    max_steps: int = 300,
     num_wait_steps: int = 10,
     perturb_init_std: float = 0.0,
+    save_video_path: Path | None = None,
 ) -> tuple[bool, int, float, int]:
     """Run one closed-loop episode; returns (success, env_steps, total_fwd_sec, fwd_calls)."""
     env.reset()
@@ -124,10 +126,13 @@ def evaluate_single_trial(
     device = next(model.parameters()).device
     action_queue: deque[np.ndarray] = deque()
     chunk_history: list[tuple[int, np.ndarray]] = []
+    frames: list[np.ndarray] = []
     total_fwd_sec = 0.0
     fwd_calls = 0
 
     for step in range(max_steps):
+        if save_video_path is not None:
+            frames.append(flip_libero_image(obs["agentview_image"]))
         need_plan = temporal_ensemble or (len(action_queue) == 0)
         if need_plan:
             batch = prepare_step_inputs(processor, codec, obs, instruction, image_size, device)
@@ -162,9 +167,14 @@ def evaluate_single_trial(
             action = action_queue.popleft()
 
         obs, _, done, _ = env.step(action)
-        if done:
+        if done or (hasattr(env, "check_success") and env.check_success()):
             return True, step + 1, total_fwd_sec, fwd_calls
 
+    if save_video_path is not None and frames:
+        import imageio.v2 as imageio
+
+        save_video_path.parent.mkdir(parents=True, exist_ok=True)
+        imageio.mimsave(str(save_video_path), frames, fps=20)
     return False, max_steps, total_fwd_sec, fwd_calls
 
 
@@ -183,10 +193,12 @@ def main() -> None:
     parser.add_argument("--replan_steps", type=int, default=2)
     parser.add_argument("--decode_mode", type=str, default="local_exp", choices=["local_exp", "expected", "argmax"])
     parser.add_argument("--temporal_ensemble", action="store_true")
-    parser.add_argument("--max_steps", type=int, default=220)
+    parser.add_argument("--max_steps", type=int, default=0, help="0 uses suite default (300, or 520 for libero_10).")
     parser.add_argument("--perturb_init_std", type=float, default=0.0)
+    parser.add_argument("--save_video_dir", type=Path, default=None)
     parser.add_argument("--output_json", type=Path, default=None)
     args = parser.parse_args()
+    max_steps = args.max_steps if args.max_steps > 0 else (520 if args.suite == "libero_10" else 300)
 
     from libero.libero import benchmark
 
@@ -211,7 +223,13 @@ def main() -> None:
         env = make_libero_env(task, resolution=max(256, args.image_size))
         n_trials = min(args.trials_per_task, len(init_states))
         ok = 0
+        trial_steps: list[int] = []
         for trial in range(n_trials):
+            vid_path = (
+                args.save_video_dir / f"{args.suite}_task{task_id}_trial{trial}_fail.mp4"
+                if args.save_video_dir is not None
+                else None
+            )
             success, steps, fwd_s, fwd_n = evaluate_single_trial(
                 model=model,
                 processor=processor,
@@ -223,10 +241,12 @@ def main() -> None:
                 replan_steps=args.replan_steps,
                 decode_mode=args.decode_mode,
                 temporal_ensemble=args.temporal_ensemble,
-                max_steps=args.max_steps,
+                max_steps=max_steps,
                 perturb_init_std=args.perturb_init_std,
+                save_video_path=vid_path,
             )
             ok += int(success)
+            trial_steps.append(steps)
             total_env_steps += steps
             total_fwd_sec += fwd_s
             total_fwd_calls += fwd_n
@@ -239,8 +259,9 @@ def main() -> None:
             "success": ok,
             "trials": n_trials,
             "rate": round(ok / max(1, n_trials), 4),
+            "steps": trial_steps,
         }
-        print(f"Task {task_id} ({task.language}): {ok}/{n_trials}", flush=True)
+        print(f"Task {task_id} ({task.language}): {ok}/{n_trials} steps={trial_steps}", flush=True)
 
     wall_sec = time.perf_counter() - t_wall0
     report = {

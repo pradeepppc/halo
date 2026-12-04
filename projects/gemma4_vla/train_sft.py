@@ -130,7 +130,12 @@ def _resolve_resume_path(output_dir: Path, resume_arg: str) -> str | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train Gemma4ParallelActionModel via Halo on LIBERO-Spatial.")
     parser.add_argument("--model_id", type=str, default="google/gemma-4-E2B-it")
-    parser.add_argument("--libero_dir", type=Path, required=True)
+    parser.add_argument(
+        "--libero_dir",
+        type=str,
+        required=True,
+        help="Path (or comma-separated paths) to LIBERO HDF5 directories, e.g. /outputs/libero_spatial,/outputs/libero_90",
+    )
     parser.add_argument("--output_dir", type=Path, required=True)
     parser.add_argument("--image_size", type=int, default=224)
     parser.add_argument("--lora_r", type=int, default=16)
@@ -152,9 +157,16 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
-    print(f"Indexing LIBERO-Spatial from {args.libero_dir} ...", flush=True)
-    train_refs, val_refs, codec = index_libero_spatial(args.libero_dir)
+    libero_dirs = [Path(p.strip()) for p in args.libero_dir.split(",") if p.strip()]
+    print(f"Indexing LIBERO suites from {[str(d) for d in libero_dirs]} ...", flush=True)
+    train_refs, val_refs, fitted_codec = index_libero_spatial(libero_dirs)
     print(f"Indexed {len(train_refs)} train frames and {len(val_refs)} held-out val frames.", flush=True)
+
+    if args.init_from_vla_checkpoint is not None and (args.init_from_vla_checkpoint / "action_codec.json").exists():
+        codec = ActionCodec.load(args.init_from_vla_checkpoint / "action_codec.json")
+        print(f"Loaded existing ActionCodec from {args.init_from_vla_checkpoint / 'action_codec.json'}", flush=True)
+    else:
+        codec = fitted_codec
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     codec.save(args.output_dir / "action_codec.json")
@@ -172,7 +184,11 @@ def main() -> None:
 
     if args.init_from_vla_checkpoint is not None:
         print(f"Warm-starting Gemma4ParallelActionModel from {args.init_from_vla_checkpoint}", flush=True)
-        model = Gemma4ParallelActionModel.from_vla_checkpoint(args.init_from_vla_checkpoint, device="cpu")
+        model = Gemma4ParallelActionModel.from_vla_checkpoint(
+            args.init_from_vla_checkpoint,
+            device="cpu",
+            is_trainable=True,
+        )
         model.ce_sigma = args.ce_sigma
         model.l1_weight = args.l1_weight
         model.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
@@ -193,7 +209,7 @@ def main() -> None:
     training_args = TrainingArguments(
         output_dir=str(args.output_dir),
         per_device_train_batch_size=args.batch_size,
-        per_device_eval_batch_size=args.batch_size,
+        per_device_eval_batch_size=max(args.batch_size, 64),
         gradient_accumulation_steps=args.grad_accum,
         learning_rate=args.learning_rate,
         lr_scheduler_type="cosine",
