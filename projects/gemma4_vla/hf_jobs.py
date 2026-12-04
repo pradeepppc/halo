@@ -193,11 +193,13 @@ def main() -> None:
         )
     elif args.cmd == "sft-polish":
         suite_list = [s.strip() for s in args.suites.split(",") if s.strip()]
-        libero_dirs_arg = ",".join(f"/outputs/{s}" for s in suite_list)
+        # Stage HDF5 files onto local NVMe (/tmp/libero_nvme) so indexing & DataLoader avoid FUSE latency
+        libero_dirs_arg = ",".join(f"/tmp/libero_nvme/{s}" for s in suite_list)
         dl_checks = "\n".join(
             f'if [ "$(ls /outputs/{s}/*_demo.hdf5 2>/dev/null | wc -l)" -lt 1 ]; then\n'
             f"  {_snapshot_download_cmd([s])}\n"
-            f"fi"
+            f"fi\n"
+            f"mkdir -p /tmp/libero_nvme/{s} && cp -n /outputs/{s}/*_demo.hdf5 /tmp/libero_nvme/{s}/"
             for s in suite_list
         )
         init_flag = f"--init_from_vla_checkpoint=/outputs/{args.init_ckpt}" if args.init_ckpt else ""

@@ -32,8 +32,20 @@ def _task_instruction_from_hdf5(h5_path: Path, h5_file: h5py.File) -> str:
     return stem.replace("_", " ").strip()
 
 
+def _extract_proprio_array(obs_grp: h5py.Group) -> np.ndarray:
+    """Read full demo 8-D proprioception (T, 8) in one contiguous HDF5 read."""
+    if "ee_states" in obs_grp:
+        ee = np.asarray(obs_grp["ee_states"][:], dtype=np.float32)[:, :6]
+    else:
+        ee_pos = np.asarray(obs_grp["ee_pos"][:], dtype=np.float32)[:, :3]
+        ee_ori = np.asarray(obs_grp["ee_ori"][:], dtype=np.float32)[:, :3]
+        ee = np.concatenate([ee_pos, ee_ori], axis=1)
+    grip = np.asarray(obs_grp["gripper_states"][:], dtype=np.float32)[:, :2]
+    return np.concatenate([ee, grip], axis=1).astype(np.float32)
+
+
 def _extract_proprio(obs_grp: h5py.Group, idx: int) -> np.ndarray:
-    """Return 8-D proprioception: ee_pos(3) + ee_ori(3) + gripper_states(2)."""
+    """Return single-frame 8-D proprioception: ee_pos(3) + ee_ori(3) + gripper_states(2)."""
     if "ee_states" in obs_grp:
         ee = np.asarray(obs_grp["ee_states"][idx], dtype=np.float32)[:6]
     else:
@@ -97,9 +109,9 @@ def index_libero_spatial(
             )
             for d_idx, dk in enumerate(demo_keys):
                 demo = data_grp[dk]
-                actions = np.asarray(demo["actions"], dtype=np.float32)
-                obs = demo["obs"]
+                actions = np.asarray(demo["actions"][:], dtype=np.float32)
                 is_train = d_idx < train_demos_per_task
+                proprios = _extract_proprio_array(demo["obs"]) if is_train else None
                 prev_act: np.ndarray | None = None
 
                 for t in range(len(actions)):
@@ -112,7 +124,7 @@ def index_libero_spatial(
                     if is_train:
                         train_refs.append(ref)
                         train_actions.append(act)
-                        train_proprios.append(_extract_proprio(obs, t))
+                        train_proprios.append(proprios[t])
                     else:
                         val_refs.append(ref)
 
