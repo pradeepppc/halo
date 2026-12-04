@@ -94,9 +94,14 @@ def _sync_code_to_bucket(user: str, bucket: str, token: str) -> None:
     print(f"Synced {len(uploads)} files -> hf://buckets/{bucket_id}/code/projects/gemma4_vla/")
 
 
-def _download_dataset_name(suite: str) -> str:
-    """LIBERO's downloader packages `libero_10` + `libero_90` together as `libero_100`."""
-    return "libero_100" if suite in ("libero_10", "libero_90") else suite
+def _snapshot_download_cmd(suites: list[str]) -> str:
+    """Download LIBERO HDF5 suites directly from `yifengzhu-hf/LIBERO-datasets` (avoids upstream libero_100 bug)."""
+    patterns = [f"{s}/*" for s in suites]
+    return (
+        "python -c \"from huggingface_hub import snapshot_download; "
+        f"snapshot_download('yifengzhu-hf/LIBERO-datasets', repo_type='dataset', "
+        f"allow_patterns={patterns!r}, local_dir='/outputs')\""
+    )
 
 
 def _submit(
@@ -177,15 +182,9 @@ def main() -> None:
 
     if args.cmd == "prepare-libero":
         suite_list = [s.strip() for s in args.suites.split(",") if s.strip()]
-        dl_names = list(dict.fromkeys(_download_dataset_name(s) for s in suite_list))
-        dl_cmds = "\n".join(
-            f"printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py "
-            f"--download-dir /outputs --datasets {name} --use-huggingface"
-            for name in dl_names
-        )
         _submit(
             name="vla-prepare-libero",
-            script=dl_cmds,
+            script=_snapshot_download_cmd(suite_list),
             flavor="cpu-upgrade",
             timeout="1h",
             bucket=args.bucket,
@@ -197,8 +196,7 @@ def main() -> None:
         libero_dirs_arg = ",".join(f"/outputs/{s}" for s in suite_list)
         dl_checks = "\n".join(
             f'if [ "$(ls /outputs/{s}/*_demo.hdf5 2>/dev/null | wc -l)" -lt 1 ]; then\n'
-            f"  printf 'y\\n' | python /opt/LIBERO/benchmark_scripts/download_libero_datasets.py "
-            f"--download-dir /outputs --datasets {_download_dataset_name(s)} --use-huggingface\n"
+            f"  {_snapshot_download_cmd([s])}\n"
             f"fi"
             for s in suite_list
         )
