@@ -66,7 +66,7 @@ EOF
 
 # Install headless MuJoCo 3.2.7 + LIBERO + robosuite into the container
 apt-get update -qq && apt-get install -y -qq libegl1 libgl1 libgles2 libosmesa6-dev patchelf git >/dev/null
-pip install -q 'mujoco==3.2.7' 'h5py>=3.11' 'robosuite==1.4.1' 'bddl' 'easydict' 'cloudpickle' 'gym' 'einops' 'matplotlib' 'imageio' 'termcolor' 'scipy'
+pip install -q 'mujoco==3.2.7' 'h5py>=3.11' 'robosuite==1.4.1' 'bddl' 'easydict' 'cloudpickle' 'gym' 'einops' 'matplotlib' 'imageio' 'imageio-ffmpeg' 'termcolor' 'scipy'
 if [ ! -d /opt/LIBERO ]; then
   git clone -q --depth 1 https://github.com/Lifelong-Robot-Learning/LIBERO.git /opt/LIBERO
   pip install -q --no-deps -e /opt/LIBERO
@@ -166,7 +166,16 @@ def main() -> None:
     p_ev.add_argument("--trials", type=int, default=10)
     p_ev.add_argument("--replan-steps", type=int, default=2)
     p_ev.add_argument("--decode-mode", type=str, default="local_exp")
+    p_ev.add_argument("--temporal-ensemble", action="store_true")
+    p_ev.add_argument("--perturb-init-std", type=float, default=0.0)
+    p_ev.add_argument("--save-video-dir", type=str, default="")
     p_ev.add_argument("--output-name", type=str, default="eval_hf.json")
+
+    p_lock = sub.add_parser("lock-in", help="Run 100-trial official eval + perturbed-init eval + videos + general VLM regression check.")
+    p_lock.add_argument("--ckpt", type=str, required=True)
+    p_lock.add_argument("--replan-steps", type=int, default=2)
+    p_lock.add_argument("--temporal-ensemble", action="store_true")
+    p_lock.add_argument("--tag", type=str, default="champion")
 
     p_grpo = sub.add_parser("grpo", help="Run Stage 3 Online GRPO RL on HF Jobs.")
     p_grpo.add_argument("--sft-ckpt", type=str, required=True)
@@ -247,6 +256,9 @@ def main() -> None:
         eval_lines = [
             "rm -rf /tmp/eval_ckpt && cp -r /outputs/" + args.ckpt + " /tmp/eval_ckpt",
         ]
+        te_flag = "--temporal_ensemble" if args.temporal_ensemble else ""
+        pert_flag = f"--perturb_init_std={args.perturb_init_std}" if args.perturb_init_std > 0 else ""
+        vid_flag = f"--save_video_dir=/outputs/{args.save_video_dir}" if args.save_video_dir else ""
         for s in suite_list:
             out_file = f"{out_stem}_{s}.json" if len(suite_list) > 1 else args.output_name
             eval_lines.append(
@@ -257,12 +269,55 @@ def main() -> None:
                 f"  --image_size=224 \\\n"
                 f"  --replan_steps={args.replan_steps} \\\n"
                 f"  --decode_mode={args.decode_mode} \\\n"
+                f"  {te_flag} {pert_flag} {vid_flag} \\\n"
                 f"  --output_json=/outputs/evals/{out_file}"
             )
         script = "\n".join(eval_lines)
         job_suffix = "all4" if len(suite_list) > 1 else suite_list[0]
         _submit(
             name=f"vla-eval-{job_suffix}",
+            script=script,
+            flavor=args.flavor,
+            timeout="2h",
+            bucket=args.bucket,
+            user=user,
+            token=token,
+        )
+    elif args.cmd == "lock-in":
+        te_flag = "--temporal_ensemble" if args.temporal_ensemble else ""
+        script = f"""
+rm -rf /tmp/eval_ckpt && cp -r /outputs/{args.ckpt} /tmp/eval_ckpt
+echo "=== 1/3: Official 100-trial libero_spatial eval + side-by-side rollout videos ==="
+python -m projects.gemma4_vla.eval_libero \\
+  --checkpoint_dir=/tmp/eval_ckpt \\
+  --suite=libero_spatial \\
+  --trials_per_task=10 \\
+  --image_size=224 \\
+  --replan_steps={args.replan_steps} \\
+  --decode_mode=local_exp \\
+  {te_flag} \\
+  --save_video_dir=/outputs/videos/{args.tag} \\
+  --output_json=/outputs/evals/{args.tag}_official_100.json
+
+echo "=== 2/3: Unseen perturbed-init generalization eval (std=0.015, 50 trials) ==="
+python -m projects.gemma4_vla.eval_libero \\
+  --checkpoint_dir=/tmp/eval_ckpt \\
+  --suite=libero_spatial \\
+  --trials_per_task=5 \\
+  --image_size=224 \\
+  --replan_steps={args.replan_steps} \\
+  --decode_mode=local_exp \\
+  --perturb_init_std=0.015 \\
+  {te_flag} \\
+  --output_json=/outputs/evals/{args.tag}_perturbed_50.json
+
+echo "=== 3/3: Base vs LoRA-active Gemma 4 E2B general capability regression check ==="
+python -m projects.gemma4_vla.check_general_vlm \\
+  --checkpoint_dir=/tmp/eval_ckpt \\
+  --output_json=/outputs/evals/{args.tag}_general_vlm.json
+"""
+        _submit(
+            name=f"vla-lockin-{args.tag}",
             script=script,
             flavor=args.flavor,
             timeout="2h",

@@ -112,11 +112,17 @@ def evaluate_single_trial(
     """Run one closed-loop episode; returns (success, env_steps, total_fwd_sec, fwd_calls)."""
     env.reset()
     state = init_state.copy()
-    if perturb_init_std > 0.0:
-        # Optional fresh unseen initial-state perturbation on object positions
-        rng = np.random.default_rng()
-        state = state + rng.normal(0.0, perturb_init_std, size=state.shape)
     obs = env.set_init_state(state)
+    if perturb_init_std > 0.0:
+        # Physically valid XY perturbation (in meters) on free-body tabletop objects only
+        rng = np.random.default_rng(12345 + int(abs(float(state[0])) * 1e6) % 100000)
+        sim = getattr(env, "env", env).sim
+        for j in range(sim.model.njnt):
+            # mjJNT_FREE == 0 (7 qpos: x, y, z, qw, qx, qy, qz)
+            if int(sim.model.jnt_type[j]) == 0:
+                adr = int(sim.model.jnt_qposadr[j])
+                sim.data.qpos[adr : adr + 2] += rng.normal(0.0, perturb_init_std, size=2)
+        sim.forward()
 
     # Settle physics for initial wait steps (standard LIBERO protocol)
     noop = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0], dtype=np.float32)
@@ -132,7 +138,9 @@ def evaluate_single_trial(
 
     for step in range(max_steps):
         if save_video_path is not None:
-            frames.append(flip_libero_image(obs["agentview_image"]))
+            front_v = flip_libero_image(obs["agentview_image"])
+            wrist_v = flip_libero_image(obs["robot0_eye_in_hand_image"])
+            frames.append(np.concatenate([front_v, wrist_v], axis=1))
         need_plan = temporal_ensemble or (len(action_queue) == 0)
         if need_plan:
             batch = prepare_step_inputs(processor, codec, obs, instruction, image_size, device)
@@ -168,6 +176,12 @@ def evaluate_single_trial(
 
         obs, _, done, _ = env.step(action)
         if done or (hasattr(env, "check_success") and env.check_success()):
+            if save_video_path is not None and frames:
+                import imageio.v2 as imageio
+
+                out_p = save_video_path.with_name(save_video_path.name.replace("_fail.mp4", "_success.mp4"))
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                imageio.mimsave(str(out_p), frames, fps=20)
             return True, step + 1, total_fwd_sec, fwd_calls
 
     if save_video_path is not None and frames:
@@ -227,7 +241,7 @@ def main() -> None:
         for trial in range(n_trials):
             vid_path = (
                 args.save_video_dir / f"{args.suite}_task{task_id}_trial{trial}_fail.mp4"
-                if args.save_video_dir is not None
+                if (args.save_video_dir is not None and trial < 2)
                 else None
             )
             success, steps, fwd_s, fwd_n = evaluate_single_trial(
@@ -270,10 +284,14 @@ def main() -> None:
         "decode_mode": args.decode_mode,
         "replan_steps": args.replan_steps,
         "temporal_ensemble": args.temporal_ensemble,
+        "perturb_init_std": args.perturb_init_std,
         "overall_success": total_ok,
         "overall_trials": total_trials,
         "overall_rate": round(total_ok / max(1, total_trials), 4),
-        "pure_forward_hz": round((total_fwd_calls * args.replan_steps) / max(1e-6, total_fwd_sec), 2),
+        "pure_forward_hz": round(
+            (total_fwd_calls * (1 if args.temporal_ensemble else args.replan_steps)) / max(1e-6, total_fwd_sec),
+            2,
+        ),
         "end_to_end_hz": round(total_env_steps / max(1e-6, wall_sec), 2),
         "tasks": task_results,
     }
