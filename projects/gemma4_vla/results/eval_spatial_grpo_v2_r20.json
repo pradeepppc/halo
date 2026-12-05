@@ -1,0 +1,144 @@
+{
+  "checkpoint_dir": "/tmp/eval_ckpt",
+  "suite": "libero_spatial",
+  "decode_mode": "local_exp",
+  "replan_steps": 2,
+  "temporal_ensemble": false,
+  "overall_success": 38,
+  "overall_trials": 50,
+  "overall_rate": 0.76,
+  "pure_forward_hz": 22.1,
+  "end_to_end_hz": 11.14,
+  "tasks": {
+    "task_0": {
+      "language": "pick up the black bowl between the plate and the ramekin and place it on the plate",
+      "success": 3,
+      "trials": 5,
+      "rate": 0.6,
+      "steps": [
+        88,
+        300,
+        300,
+        121,
+        291
+      ]
+    },
+    "task_1": {
+      "language": "pick up the black bowl next to the ramekin and place it on the plate",
+      "success": 3,
+      "trials": 5,
+      "rate": 0.6,
+      "steps": [
+        300,
+        110,
+        300,
+        120,
+        107
+      ]
+    },
+    "task_2": {
+      "language": "pick up the black bowl from table center and place it on the plate",
+      "success": 5,
+      "trials": 5,
+      "rate": 1.0,
+      "steps": [
+        106,
+        106,
+        123,
+        116,
+        129
+      ]
+    },
+    "task_3": {
+      "language": "pick up the black bowl on the cookie box and place it on the plate",
+      "success": 4,
+      "trials": 5,
+      "rate": 0.8,
+      "steps": [
+        91,
+        96,
+        300,
+        102,
+        165
+      ]
+    },
+    "task_4": {
+      "language": "pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate",
+      "success": 4,
+      "trials": 5,
+      "rate": 0.8,
+      "steps": [
+        126,
+        146,
+        114,
+        136,
+        300
+      ]
+    },
+    "task_5": {
+      "language": "pick up the black bowl on the ramekin and place it on the plate",
+      "success": 5,
+      "trials": 5,
+      "rate": 1.0,
+      "steps": [
+        90,
+        98,
+        85,
+        105,
+        110
+      ]
+    },
+    "task_6": {
+      "language": "pick up the black bowl next to the cookie box and place it on the plate",
+      "success": 5,
+      "trials": 5,
+      "rate": 1.0,
+      "steps": [
+        115,
+        116,
+        108,
+        107,
+        104
+      ]
+    },
+    "task_7": {
+      "language": "pick up the black bowl on the stove and place it on the plate",
+      "success": 3,
+      "trials": 5,
+      "rate": 0.6,
+      "steps": [
+        300,
+        300,
+        284,
+        156,
+        165
+      ]
+    },
+    "task_8": {
+      "language": "pick up the black bowl next to the plate and place it on the plate",
+      "success": 1,
+      "trials": 5,
+      "rate": 0.2,
+      "steps": [
+        300,
+        300,
+        300,
+        109,
+        300
+      ]
+    },
+    "task_9": {
+      "language": "pick up the black bowl on the wooden cabinet and place it on the plate",
+      "success": 5,
+      "trials": 5,
+      "rate": 1.0,
+      "steps": [
+        119,
+        118,
+        122,
+        126,
+        130
+      ]
+    }
+  }
+}

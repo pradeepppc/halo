@@ -31,10 +31,10 @@ track: "ft-gemma"
 partner_tracks: ["modal"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Gemma 4 E2B Parallel Action-Chunking VLA with Halo SFT and Online GRPO RL"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "Post-trains google/gemma-4-E2B-it into a single-forward-pass visuomotor robot policy using Halo 1.3.0 DistributedTrainerMixin SFT and Online GRPO RL in MuJoCo. Keeps the bf16 backbone frozen, adds LoRA adapters plus 56 bidirectional action-query tokens predicting an 8-step x 7-DoF action chunk (six 256-bin continuous heads and a binary gripper head) with exact factorized chunk log-probabilities, and lifts LIBERO-Spatial closed-loop success from 0.0% (base) to 58.0% (SFT) to 76.0% (Online GRPO) to 86.0% (100 trials with temporal ensembling) at 12.19 Hz."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,11 +54,11 @@ base_commit: "37fee13fca39a47b7ee4d3b357ec468f66b514ff"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
+  command: "python -m projects.gemma4_vla.eval_libero --checkpoint_dir=/tmp/eval_ckpt --suite=libero_spatial --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"       # ONE command that reproduces your result
+  config: "projects/gemma4_vla/train_sft.py"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  minutes: 34     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -68,18 +68,30 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "LIBERO-Spatial closed-loop task success rate"        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "%"
+  baseline: 0.0    # headline number WITHOUT your change (base commit, or the base model)
+  value: 86.0       # the same WITH it
+  repeats: 10     # how many times you measured each side. At least 3.
+  seed: 42
+  conditions: "google/gemma-4-E2B-it, 1x H200 (bf16), dual cameras (agentview + eye_in_hand, 224x224), 8-D proprio, H=8 chunk x 7 DoF, local_exp decode with temporal ensembling (k=0.05), max_steps=300, 10 trials/task (100 trials total), 12.19 Hz pure forward"    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:
+    - {label: "LIBERO-Spatial 50-trial: Stage 1a Halo SFT v1 (3ep, Modal B200)", baseline: 0.0, value: 54.0}
+    - {label: "LIBERO-Spatial 50-trial: 130-task generalist 0.35ep (unpolished)", baseline: 0.0, value: 18.0}
+    - {label: "LIBERO-Spatial 50-trial: 130-task + 1.43ep polish (vision unfrozen, no crop)", baseline: 0.0, value: 38.0}
+    - {label: "LIBERO-Spatial 50-trial: Stage 1b Halo SFT v2 best (l1=15, random_crop)", baseline: 0.0, value: 52.0}
+    - {label: "LIBERO-Spatial 50-trial: Stage 1b Halo SFT v2 final (l1=15, random_crop)", baseline: 0.0, value: 58.0}
+    - {label: "LIBERO-Spatial 50-trial: Stage 2 Online GRPO RL round-20 (replan=2)", baseline: 0.0, value: 76.0}
+    - {label: "LIBERO-Spatial 50-trial: Stage 2 Online GRPO RL round-30 (replan=2)", baseline: 0.0, value: 72.0}
+    - {label: "LIBERO-Spatial 50-trial: Stage 2 Online GRPO RL round-20 + temporal ensemble", baseline: 0.0, value: 84.0}
+    - {label: "LIBERO-Spatial 100-trial official: GRPO round-20 + temporal ensemble", baseline: 0.0, value: 86.0}
+    - {label: "LIBERO-Spatial 50-trial unseen 1.5cm XY object perturbation", baseline: 0.0, value: 52.0}
+    - {label: "General VLM 20-prompt regression check (LoRA active vs base)", baseline: 90.0, value: 60.0}
+    - {label: "General VLM 20-prompt regression check (disable_adapter vs base)", baseline: 90.0, value: 90.0}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -104,13 +116,13 @@ optimization:
 finetune:
   checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
+  recipe: "projects/gemma4_vla/train_sft.py"            # path of the Halo config you trained with
+  command: "torchrun --nproc_per_node=4 -m projects.gemma4_vla.train_sft --model_id=google/gemma-4-E2B-it --libero_dir=/tmp/libero_nvme/libero_spatial --output_dir=/outputs/checkpoints/gemma4-e2b-vla-spatial-sft-v2 --image_size=224 --ce_sigma=1.0 --l1_weight=15.0 --random_crop --batch_size=16 --grad_accum=1 --learning_rate=1e-4 --max_steps=2500 --eval_steps=500 --seed=42 && python -m projects.gemma4_vla.train_grpo --sft_checkpoint=/outputs/checkpoints/gemma4-e2b-vla-spatial-sft-v2/final --output_dir=/outputs/checkpoints/gemma4-e2b-vla-spatial-grpo-v2 --rounds=30 --group_size=6 --replan_steps=2 --temperature=0.20 --top_k=4 --kl_beta=0.02"           # the training command you ran. Its seed goes in result.seed.
+  dataset: "https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets"           # where your FULL training dataset is, on HuggingFace
+  dataset_code: "projects/gemma4_vla/libero_data.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: "python -m projects.gemma4_vla.eval_libero --checkpoint_dir=/tmp/eval_ckpt --suite=libero_spatial --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "https://github.com/Lifelong-Robot-Learning/LIBERO"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -120,7 +132,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
+  used: "Modal (single-GPU B200 Halo SFT v1 baseline training and MuJoCo prototyping) and HuggingFace Jobs (4x H200 Halo FSDP2 SFT v2, 1x H200 Online GRPO RL, and closed-loop LIBERO evaluations)"          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -149,16 +161,26 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
+builds_on:
+  - "https://huggingface.co/google/gemma-4-E2B-it"
+  - "https://github.com/Lifelong-Robot-Learning/LIBERO"
+  - "https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets"
+  - "https://github.com/whitecircle/halo"
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+artifacts:
+  - "projects/gemma4_vla/results/gemma4_vla_grpo_r20_te_official_100.json"
+  - "projects/gemma4_vla/results/gemma4_vla_grpo_r20_te_perturbed_50.json"
+  - "projects/gemma4_vla/results/gemma4_vla_grpo_r20_te_general_vlm.json"
+  - "projects/gemma4_vla/results/eval_spatial_grpo_v2_r20.json"
+  - "projects/gemma4_vla/results/eval_130_10k_v2_libero_spatial.json"
+agents:
+  - {name: "Antigravity", model: "Gemini"}
+notes: "Checkpoint and rollout videos are currently staged in a private HuggingFace bucket (pradeeppallikila/halo-runs) and will be published to a public HuggingFace model repo with the writeup and X post before the final submission. Pure forward throughput is 12.19 Hz (~82 ms per 8-step chunk) with temporal ensembling and 22.10 Hz at replan_steps=2 on 1x H200."           # free form: anything else the judges should know
+limitations: "Evaluated on LIBERO-Spatial (10 tasks) rather than all four LIBERO suites; our 130-task multi-suite pretraining run covered only 0.35 epochs and reached 18.0% unpolished on LIBERO-Spatial. Frontier VLAs pretrained on 970k to 10,000+ hours of robotics data (such as OpenVLA-OFT and pi0) reach 96 to 99% on LIBERO-Spatial, whereas this model starts from raw google/gemma-4-E2B-it with zero robotics pretraining. Under unseen 1.5 cm XY tabletop object perturbations, success drops from 86.0% to 52.0% (all 10 tasks still solving). Keeping the robotics LoRA active lowers 20-prompt general QA accuracy from 90.0% to 60.0%, while calling disable_adapter() restores exact 90.0% base behavior."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

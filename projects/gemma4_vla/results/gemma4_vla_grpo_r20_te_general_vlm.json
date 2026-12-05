@@ -1,0 +1,262 @@
+{
+  "checkpoint_dir": "/tmp/eval_ckpt",
+  "base_model_id": "google/gemma-4-E2B-it",
+  "base_accuracy": 0.9,
+  "base_correct": "18/20",
+  "lora_active_accuracy": 0.6,
+  "lora_active_correct": "12/20",
+  "base_details": {
+    "correct": 18,
+    "total": 20,
+    "accuracy": 0.9,
+    "items": [
+      {
+        "id": "math_1",
+        "expected": "408",
+        "output": "408",
+        "ok": true
+      },
+      {
+        "id": "math_2",
+        "expected": "42",
+        "output": "42",
+        "ok": true
+      },
+      {
+        "id": "math_3",
+        "expected": "7",
+        "output": "7",
+        "ok": true
+      },
+      {
+        "id": "math_4",
+        "expected": "653",
+        "output": "653",
+        "ok": true
+      },
+      {
+        "id": "math_5",
+        "expected": "6",
+        "output": "6",
+        "ok": true
+      },
+      {
+        "id": "logic_1",
+        "expected": "blue plate",
+        "output": "Blue plate",
+        "ok": true
+      },
+      {
+        "id": "logic_2",
+        "expected": "drawer",
+        "output": "Open the drawer.",
+        "ok": true
+      },
+      {
+        "id": "logic_3",
+        "expected": "7",
+        "output": "7",
+        "ok": true
+      },
+      {
+        "id": "logic_4",
+        "expected": "west",
+        "output": "West",
+        "ok": true
+      },
+      {
+        "id": "logic_5",
+        "expected": "steel",
+        "output": "One kilogram of steel.",
+        "ok": true
+      },
+      {
+        "id": "fact_1",
+        "expected": "paris",
+        "output": "Paris",
+        "ok": true
+      },
+      {
+        "id": "fact_2",
+        "expected": "h2o",
+        "output": "$\\text{H}_2\\text{O}$",
+        "ok": false
+      },
+      {
+        "id": "fact_3",
+        "expected": "90",
+        "output": "90",
+        "ok": true
+      },
+      {
+        "id": "fact_4",
+        "expected": "mars",
+        "output": "Mars",
+        "ok": true
+      },
+      {
+        "id": "fact_5",
+        "expected": "def",
+        "output": "def",
+        "ok": true
+      },
+      {
+        "id": "inst_1",
+        "expected": "grasp",
+        "output": "```json\n{\n  \"action\": \"grasp\",\n  \"object\": \"bowl\"\n}\n```",
+        "ok": true
+      },
+      {
+        "id": "inst_2",
+        "expected": "1, 2, 3",
+        "output": "1,2,3",
+        "ok": false
+      },
+      {
+        "id": "inst_3",
+        "expected": "yes",
+        "output": "YES",
+        "ok": true
+      },
+      {
+        "id": "inst_4",
+        "expected": "no",
+        "output": "NO",
+        "ok": true
+      },
+      {
+        "id": "inst_5",
+        "expected": "close",
+        "output": "Closed",
+        "ok": true
+      }
+    ]
+  },
+  "lora_active_details": {
+    "correct": 12,
+    "total": 20,
+    "accuracy": 0.6,
+    "items": [
+      {
+        "id": "math_1",
+        "expected": "408",
+        "output": "408",
+        "ok": true
+      },
+      {
+        "id": "math_2",
+        "expected": "42",
+        "output": "42",
+        "ok": true
+      },
+      {
+        "id": "math_3",
+        "expected": "7",
+        "output": "7",
+        "ok": true
+      },
+      {
+        "id": "math_4",
+        "expected": "653",
+        "output": "653",
+        "ok": true
+      },
+      {
+        "id": "math_5",
+        "expected": "6",
+        "output": "6",
+        "ok": true
+      },
+      {
+        "id": "logic_1",
+        "expected": "blue plate",
+        "output": "Blue",
+        "ok": false
+      },
+      {
+        "id": "logic_2",
+        "expected": "drawer",
+        "output": "cabinet",
+        "ok": false
+      },
+      {
+        "id": "logic_3",
+        "expected": "7",
+        "output": "7",
+        "ok": true
+      },
+      {
+        "id": "logic_4",
+        "expected": "west",
+        "output": "",
+        "ok": false
+      },
+      {
+        "id": "logic_5",
+        "expected": "steel",
+        "output": "serem",
+        "ok": false
+      },
+      {
+        "id": "fact_1",
+        "expected": "paris",
+        "output": "Paris",
+        "ok": true
+      },
+      {
+        "id": "fact_2",
+        "expected": "h2o",
+        "output": "$\\text{H}_2\\text{O}$",
+        "ok": false
+      },
+      {
+        "id": "fact_3",
+        "expected": "90",
+        "output": "90",
+        "ok": true
+      },
+      {
+        "id": "fact_4",
+        "expected": "mars",
+        "output": "Mars",
+        "ok": true
+      },
+      {
+        "id": "fact_5",
+        "expected": "def",
+        "output": "def",
+        "ok": true
+      },
+      {
+        "id": "inst_1",
+        "expected": "grasp",
+        "output": "```json\n{\n  \"action\": \"grasp\",\n  \"object\": \"bowl\"\n}\n```\n`````````````````````",
+        "ok": true
+      },
+      {
+        "id": "inst_2",
+        "expected": "1, 2, 3",
+        "output": "1,2,3",
+        "ok": false
+      },
+      {
+        "id": "inst_3",
+        "expected": "yes",
+        "output": "\u0561\u0575",
+        "ok": false
+      },
+      {
+        "id": "inst_4",
+        "expected": "no",
+        "output": "**NO******",
+        "ok": true
+      },
+      {
+        "id": "inst_5",
+        "expected": "close",
+        "output": "",
+        "ok": false
+      }
+    ]
+  }
+}
