@@ -35,12 +35,13 @@ class ParallelActionHaloTrainer(DistributedTrainerMixin, Trainer):
         kwargs = self._init_distributed_config(kwargs, ctor_args=args, ctor_positions=_CTOR_POSITIONS)
         super().__init__(*args, **kwargs)
         self._configure_distributed_modes()
-        self._running_metrics: dict[str, list[float]] = {}
+        # Accumulate detached 0-d GPU tensors to avoid per-microbatch `.item()` cudaStreamSynchronize stalls
+        self._running_metrics: dict[str, list[torch.Tensor]] = {}
 
     def compute_loss(self, model, inputs, return_outputs: bool = False, num_items_in_batch=None):
         outputs = model(**inputs)
         for k, v in outputs.metrics.items():
-            self._running_metrics.setdefault(k, []).append(float(v.item()))
+            self._running_metrics.setdefault(k, []).append(v.detach())
         if return_outputs:
             return outputs.loss, outputs
         return outputs.loss
@@ -50,14 +51,15 @@ class ParallelActionHaloTrainer(DistributedTrainerMixin, Trainer):
         with torch.no_grad():
             outputs = model(**inputs)
             for k, v in outputs.metrics.items():
-                self._running_metrics.setdefault(f"eval_{k}", []).append(float(v.item()))
+                self._running_metrics.setdefault(f"eval_{k}", []).append(v.detach())
         return (outputs.loss.detach(), None, None)
 
     def log(self, logs: dict[str, float], *args: Any, **kwargs: Any) -> None:
         if self._running_metrics:
             for k, vals in list(self._running_metrics.items()):
                 if vals:
-                    logs[k] = round(sum(vals) / len(vals), 5)
+                    mean_t = torch.stack(vals).float().mean()
+                    logs[k] = round(float(mean_t.item()), 5)
             self._running_metrics.clear()
         super().log(logs, *args, **kwargs)
 
@@ -168,19 +170,23 @@ def main() -> None:
     parser.add_argument("--output_dir", type=Path, required=True)
     parser.add_argument("--image_size", type=int, default=224)
     parser.add_argument("--lora_r", type=int, default=16)
-    parser.add_argument("--unfreeze_vision_top_layers", type=int, default=6)
-    parser.add_argument("--ce_sigma", type=float, default=0.5)
-    parser.add_argument("--l1_weight", type=float, default=5.0)
+    parser.add_argument("--lora_alpha", type=int, default=0, help="0 sets lora_alpha = 2 * lora_r")
+    parser.add_argument("--unfreeze_vision_top_layers", type=int, default=0)
+    parser.add_argument("--ce_sigma", type=float, default=1.0)
+    parser.add_argument("--l1_weight", type=float, default=15.0)
     parser.add_argument("--random_crop", action="store_true")
+    parser.add_argument("--no_gradient_checkpointing", action="store_true")
     parser.add_argument("--init_from_vla_checkpoint", type=Path, default=None)
-    parser.add_argument("--batch_size", type=int, default=8)
-    parser.add_argument("--grad_accum", type=int, default=4)
+    parser.add_argument("--batch_size", type=int, default=32)
+    parser.add_argument("--grad_accum", type=int, default=1)
     parser.add_argument("--learning_rate", type=float, default=2e-4)
+    parser.add_argument("--warmup_steps", type=int, default=50)
     parser.add_argument("--num_epochs", type=float, default=3.0)
     parser.add_argument("--max_steps", type=int, default=-1)
-    parser.add_argument("--eval_steps", type=int, default=250)
-    parser.add_argument("--save_steps", type=int, default=250)
+    parser.add_argument("--eval_steps", type=int, default=500)
+    parser.add_argument("--save_steps", type=int, default=500)
     parser.add_argument("--max_eval_samples", type=int, default=2000)
+    parser.add_argument("--dataloader_num_workers", type=int, default=6)
     parser.add_argument("--resume_from_checkpoint", type=str, default="")
     parser.add_argument("--modal_volume_name", type=str, default="")
     parser.add_argument("--hub_repo", type=str, default="")
@@ -206,7 +212,7 @@ def main() -> None:
         args.output_dir.mkdir(parents=True, exist_ok=True)
         codec.save(args.output_dir / "action_codec.json")
 
-    processor = AutoProcessor.from_pretrained(args.model_id)
+    processor = AutoProcessor.from_pretrained(args.model_id, use_fast=True)
     train_ds = LiberoSpatialDataset(
         train_refs,
         codec,
@@ -217,8 +223,10 @@ def main() -> None:
     val_ds = LiberoSpatialDataset(val_refs, codec, image_size=args.image_size, augment=False)
     collator = ParallelActionCollator(processor)
 
+    use_gc = not args.no_gradient_checkpointing
+    lora_alpha = args.lora_alpha if args.lora_alpha > 0 else 2 * args.lora_r
     if args.init_from_vla_checkpoint is not None:
-        print(f"Warm-starting Gemma4ParallelActionModel from {args.init_from_vla_checkpoint}", flush=True)
+        print(f"Warm-starting Gemma4ParallelActionModel from {args.init_from_vla_checkpoint} (gc={use_gc})", flush=True)
         model = Gemma4ParallelActionModel.from_vla_checkpoint(
             args.init_from_vla_checkpoint,
             device="cpu",
@@ -226,7 +234,8 @@ def main() -> None:
         )
         model.ce_sigma = args.ce_sigma
         model.l1_weight = args.l1_weight
-        model.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        if use_gc:
+            model.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         for p in model.backbone.parameters():
             if p.requires_grad:
                 p.data = p.data.float()
@@ -234,13 +243,15 @@ def main() -> None:
         model = Gemma4ParallelActionModel(
             model_id=args.model_id,
             lora_r=args.lora_r,
+            lora_alpha=lora_alpha,
             unfreeze_vision_top_layers=args.unfreeze_vision_top_layers,
             ce_sigma=args.ce_sigma,
             l1_weight=args.l1_weight,
-            gradient_checkpointing=True,
+            gradient_checkpointing=use_gc,
         )
     print("Trainable param summary:", json.dumps(model.trainable_param_summary()), flush=True)
 
+    num_workers = max(0, args.dataloader_num_workers)
     training_args = TrainingArguments(
         output_dir=str(args.output_dir),
         per_device_train_batch_size=args.batch_size,
@@ -248,8 +259,9 @@ def main() -> None:
         gradient_accumulation_steps=args.grad_accum,
         learning_rate=args.learning_rate,
         lr_scheduler_type="cosine",
-        warmup_steps=20,
+        warmup_steps=args.warmup_steps,
         weight_decay=0.01,
+        optim="adamw_torch_fused",
         num_train_epochs=args.num_epochs,
         max_steps=args.max_steps,
         bf16=True,
@@ -257,7 +269,11 @@ def main() -> None:
         eval_strategy="steps",
         eval_steps=args.eval_steps,
         save_strategy="no",
-        dataloader_num_workers=4,
+        dataloader_num_workers=num_workers,
+        dataloader_persistent_workers=num_workers > 0,
+        dataloader_prefetch_factor=4 if num_workers > 0 else None,
+        dataloader_pin_memory=True,
+        accelerator_config={"non_blocking": True},
         remove_unused_columns=False,
         report_to="none",
         seed=args.seed,
@@ -268,13 +284,20 @@ def main() -> None:
         codec=codec,
         modal_volume_name=args.modal_volume_name,
     )
+    # Disable Halo's AdamWBF16 (whose fp32 LoRA fallback runs an eager ~5,000-kernel loop) so
+    # PyTorch fused AdamW runs in 1-2 multi-tensor CUDA launches; defer FSDP grad sync across accum.
+    parallelism_cfg = ParallelismConfig(
+        bf16_optimizer=False,
+        fsdp_reshard_after_backward=False,
+        fsdp_defer_grad_sync=True,
+    )
     trainer = ParallelActionHaloTrainer(
         model=model,
         args=training_args,
         train_dataset=train_ds,
         eval_dataset=val_ds,
         data_collator=collator,
-        parallelism_config=ParallelismConfig(),
+        parallelism_config=parallelism_cfg,
         callbacks=[ckpt_cb],
         codec=codec,
     )

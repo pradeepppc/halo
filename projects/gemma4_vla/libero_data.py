@@ -10,7 +10,7 @@ from typing import Any
 
 import h5py
 import numpy as np
-from PIL import Image, ImageEnhance
+from PIL import Image
 import torch
 from torch.utils.data import Dataset
 
@@ -135,28 +135,34 @@ def index_libero_spatial(
     return train_refs, val_refs, codec
 
 
-def _augment_pil(
-    img: Image.Image,
+def _augment_np(
+    arr: np.ndarray,
     image_size: int,
     augment: bool,
     random_crop: bool = False,
 ) -> Image.Image:
-    if img.size != (image_size, image_size):
-        img = img.resize((image_size, image_size), Image.BICUBIC)
-    if not augment:
-        return img
-    if random_crop:
-        pad = max(4, image_size // 28)
-        w, h = img.size
-        left = random.randint(0, pad)
+    """Fast single-resize crop + vectorized brightness/contrast jitter (avoids PIL double-resize & ImageEnhance)."""
+    if augment and random_crop:
+        h, w = arr.shape[:2]
+        pad = max(4, min(h, w) // 28)
         top = random.randint(0, pad)
-        right = w - random.randint(0, pad)
+        left = random.randint(0, pad)
         bottom = h - random.randint(0, pad)
+        right = w - random.randint(0, pad)
         if right > left + 16 and bottom > top + 16:
-            img = img.crop((left, top, right, bottom)).resize((image_size, image_size), Image.BICUBIC)
-    # Mild brightness/contrast jitter (preserves exact pixel-to-action spatial geometry)
-    img = ImageEnhance.Brightness(img).enhance(random.uniform(0.90, 1.10))
-    img = ImageEnhance.Contrast(img).enhance(random.uniform(0.90, 1.10))
+            arr = arr[top:bottom, left:right]
+
+    if augment:
+        b = random.uniform(0.90, 1.10)
+        c = random.uniform(0.90, 1.10)
+        f = arr.astype(np.float32)
+        mean = f.mean()
+        # Matches PIL ImageEnhance brightness + contrast without grayscale allocations
+        arr = np.clip(((f - mean) * c + mean) * b, 0.0, 255.0).astype(np.uint8)
+
+    img = Image.fromarray(arr)
+    if img.size != (image_size, image_size):
+        img = img.resize((image_size, image_size), Image.BILINEAR)
     return img
 
 
@@ -179,39 +185,51 @@ class LiberoSpatialDataset(Dataset):
         self.augment = augment
         self.random_crop = random_crop
         self._handles: dict[str, h5py.File] = {}
+        self._demo_cache: dict[tuple[str, str], tuple[Any, Any, np.ndarray, np.ndarray]] = {}
 
-    def _get_file(self, path: str) -> h5py.File:
-        if path not in self._handles:
-            self._handles[path] = h5py.File(path, "r")
-        return self._handles[path]
+    def _get_demo(self, path: str, demo_key: str) -> tuple[Any, Any, np.ndarray, np.ndarray]:
+        key = (path, demo_key)
+        cached = self._demo_cache.get(key)
+        if cached is not None:
+            return cached
+        f = self._handles.get(path)
+        if f is None:
+            f = h5py.File(path, "r", rdcc_nbytes=64 * 1024 * 1024, rdcc_nslots=10007)
+            self._handles[path] = f
+        demo = f["data"][demo_key]
+        obs = demo["obs"]
+        # Read full episode actions & proprios ONCE per demo (~10 KB) instead of per frame
+        actions = np.asarray(demo["actions"][:], dtype=np.float32)
+        proprios = _extract_proprio_array(obs)
+        entry = (obs["agentview_rgb"], obs["eye_in_hand_rgb"], actions, proprios)
+        self._demo_cache[key] = entry
+        return entry
 
     def __len__(self) -> int:
         return len(self.refs)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
         ref = self.refs[idx]
-        f = self._get_file(ref.h5_path)
-        demo = f["data"][ref.demo_key]
-        obs = demo["obs"]
-        actions = np.asarray(demo["actions"], dtype=np.float32)
+        front_ds, wrist_ds, actions, proprios = self._get_demo(ref.h5_path, ref.demo_key)
 
-        front_np = flip_libero_image(np.asarray(obs["agentview_rgb"][ref.frame_idx], dtype=np.uint8))
-        wrist_np = flip_libero_image(np.asarray(obs["eye_in_hand_rgb"][ref.frame_idx], dtype=np.uint8))
-        front_img = _augment_pil(Image.fromarray(front_np), self.image_size, self.augment, self.random_crop)
-        wrist_img = _augment_pil(Image.fromarray(wrist_np), self.image_size, self.augment, self.random_crop)
+        front_np = flip_libero_image(np.asarray(front_ds[ref.frame_idx], dtype=np.uint8))
+        wrist_np = flip_libero_image(np.asarray(wrist_ds[ref.frame_idx], dtype=np.uint8))
+        front_img = _augment_np(front_np, self.image_size, self.augment, self.random_crop)
+        wrist_img = _augment_np(wrist_np, self.image_size, self.augment, self.random_crop)
 
-        proprio = self.codec.normalize_proprio(_extract_proprio(obs, ref.frame_idx))
+        proprio = self.codec.normalize_proprio(proprios[ref.frame_idx])
 
         # Slice H=8 step chunk, clamping at episode end with zero-delta hold + last gripper
-        chunk = np.zeros((self.horizon, 7), dtype=np.float32)
         end_t = len(actions)
-        for h in range(self.horizon):
-            t_idx = ref.frame_idx + h
-            if t_idx < end_t:
-                chunk[h] = actions[t_idx]
-            else:
-                chunk[h, :6] = 0.0
-                chunk[h, 6] = actions[end_t - 1, 6]
+        t0 = ref.frame_idx
+        t1 = min(t0 + self.horizon, end_t)
+        valid = t1 - t0
+        if valid == self.horizon:
+            chunk = actions[t0:t1]
+        else:
+            chunk = np.zeros((self.horizon, 7), dtype=np.float32)
+            chunk[:valid] = actions[t0:t1]
+            chunk[valid:, 6] = actions[end_t - 1, 6]
 
         cont_norm, cont_bins, gripper_cls = self.codec.encode_chunk(chunk)
         return {
@@ -230,8 +248,12 @@ class ParallelActionCollator:
 
     def __init__(self, processor: Any) -> None:
         self.processor = processor
+        self._prompt_cache: dict[str, str] = {}
 
     def _build_prompt(self, instruction: str) -> str:
+        cached = self._prompt_cache.get(instruction)
+        if cached is not None:
+            return cached
         messages = [
             {
                 "role": "user",
@@ -242,7 +264,9 @@ class ParallelActionCollator:
                 ],
             }
         ]
-        return self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        prompt = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        self._prompt_cache[instruction] = prompt
+        return prompt
 
     def __call__(self, batch: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
         texts = [self._build_prompt(ex["instruction"]) for ex in batch]

@@ -53,6 +53,9 @@ def make_libero_env(task: Any, resolution: int = 256):
     return env
 
 
+_PROMPT_CACHE: dict[str, str] = {}
+
+
 def prepare_step_inputs(
     processor: Any,
     codec: ActionCodec,
@@ -62,33 +65,36 @@ def prepare_step_inputs(
     device: torch.device,
 ) -> dict[str, torch.Tensor]:
     front = Image.fromarray(flip_libero_image(obs["agentview_image"])).resize(
-        (image_size, image_size), Image.BICUBIC
+        (image_size, image_size), Image.BILINEAR
     )
     wrist = Image.fromarray(flip_libero_image(obs["robot0_eye_in_hand_image"])).resize(
-        (image_size, image_size), Image.BICUBIC
+        (image_size, image_size), Image.BILINEAR
     )
-    messages = [
-        {
-            "role": "user",
-            "content": [
-                {"type": "image"},
-                {"type": "image"},
-                {"type": "text", "text": f"Task: {instruction}\nPredict the next 8-step robot action chunk."},
-            ],
-        }
-    ]
-    text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    text = _PROMPT_CACHE.get(instruction)
+    if text is None:
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image"},
+                    {"type": "image"},
+                    {"type": "text", "text": f"Task: {instruction}\nPredict the next 8-step robot action chunk."},
+                ],
+            }
+        ]
+        text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        _PROMPT_CACHE[instruction] = text
     proc_out = processor(text=[text], images=[[front, wrist]], padding=True, return_tensors="pt")
     proprio = torch.tensor(codec.normalize_proprio(_obs_to_proprio(obs)), dtype=torch.float32).unsqueeze(0)
 
     batch: dict[str, torch.Tensor] = {
-        "input_ids": proc_out["input_ids"].to(device),
-        "attention_mask": proc_out["attention_mask"].to(device),
-        "proprio": proprio.to(device),
+        "input_ids": proc_out["input_ids"].to(device, non_blocking=True),
+        "attention_mask": proc_out["attention_mask"].to(device, non_blocking=True),
+        "proprio": proprio.to(device, non_blocking=True),
     }
     for key in ("pixel_values", "image_position_ids", "image_grid_thw"):
         if key in proc_out and proc_out[key] is not None:
-            batch[key] = proc_out[key].to(device)
+            batch[key] = proc_out[key].to(device, non_blocking=True)
     return batch
 
 

@@ -13,6 +13,7 @@ Architecture upgrades over baseline Gemma4ParallelActionModel:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import contextlib
 import json
 from pathlib import Path
 import shutil
@@ -164,6 +165,24 @@ class Gemma4ParallelActionModel(nn.Module):
         if getattr(cfg, "vision_config", None) is not None:
             cfg.vision_config._attn_implementation = "sdpa"
 
+        # Enable Halo's verified Gemma 4 fused kernels (native F.rms_norm + Triton GeGLU; 100% LoRA-safe)
+        try:
+            from halo.model_loading.liger.dispatch import apply_liger_kernel
+
+            applied = apply_liger_kernel(
+                cfg,
+                liger_kernel_config={
+                    "rms_norm": True,
+                    "geglu": True,
+                    "cross_entropy": False,
+                    "fused_linear_cross_entropy": False,
+                },
+            )
+            if applied:
+                print(f"Applied Halo Liger kernels for Gemma 4: {applied}", flush=True)
+        except Exception as exc:
+            print(f"[warn] Skipping Halo Liger kernels: {exc}", flush=True)
+
         base = AutoModelForImageTextToText.from_pretrained(
             model_id,
             config=cfg,
@@ -223,6 +242,19 @@ class Gemma4ParallelActionModel(nn.Module):
         self.gripper_head = nn.Linear(self.hidden_size, 2)
 
         self.register_buffer("bin_centers", torch.linspace(-1.0, 1.0, num_bins, dtype=torch.float32), persistent=False)
+        self._soft_target_sigma: float | None = None
+        self._soft_target_table: torch.Tensor | None = None
+
+    def _get_soft_target_table(self, device: torch.device) -> torch.Tensor:
+        if (
+            self._soft_target_table is None
+            or self._soft_target_sigma != self.ce_sigma
+            or self._soft_target_table.device != device
+        ):
+            idx = torch.arange(self.num_bins, device=device, dtype=torch.long)
+            self._soft_target_table = gaussian_soft_targets(idx, num_bins=self.num_bins, sigma=self.ce_sigma)
+            self._soft_target_sigma = self.ce_sigma
+        return self._soft_target_table
 
     def _get_inner_model(self) -> nn.Module:
         """Unwrap PeftModel to access Gemma4's multimodal `.model` (embedding + vision + language)."""
@@ -286,56 +318,64 @@ class Gemma4ParallelActionModel(nn.Module):
         gripper_cls: torch.Tensor | None = None,
         **kwargs: Any,
     ) -> ParallelActionOutput:
-        inputs_embeds, prefix_mask = self._encode_multimodal_prefix(
-            input_ids=input_ids,
-            attention_mask=attention_mask,
-            pixel_values=pixel_values,
-            image_position_ids=image_position_ids,
-            image_grid_thw=image_grid_thw,
+        use_bf16_amp = input_ids.is_cuda
+        amp_ctx = (
+            torch.amp.autocast("cuda", dtype=torch.bfloat16)
+            if use_bf16_amp
+            else contextlib.nullcontext()
         )
-        bsz = inputs_embeds.size(0)
-        embed_dtype = inputs_embeds.dtype
-
-        # Append 1 proprioception token + 56 learned action-query tokens (match FSDP2 param dtype)
-        proprio_dtype = self.proprio_proj[0].weight.dtype
-        proprio_tok = self.proprio_proj(proprio.to(proprio_dtype)).to(embed_dtype).unsqueeze(1)  # (B, 1, D)
-        queries = self.action_queries.to(embed_dtype).expand(bsz, -1, -1)  # (B, 56, D)
-
-        full_embeds = torch.cat([inputs_embeds, proprio_tok, queries], dim=1)
-        one_mask = torch.ones((bsz, 1), dtype=prefix_mask.dtype, device=prefix_mask.device)
-        full_prefix_mask = torch.cat([prefix_mask, one_mask], dim=1)
-
-        mask_4d = _build_prefix_bidirectional_mask(
-            full_prefix_mask,
-            num_queries=self.num_queries,
-            dtype=embed_dtype,
-        )
-
-        # Forward through Gemma 4's language model backbone.
-        # Gemma 4 E2B uses Per-Layer Embeddings (PLE): compute per_layer_inputs from prefix input_ids
-        # and pad with zeros for the 1+56 continuous proprio/action-query tokens so Transformers never
-        # attempts an O(V) reverse-lookup from inputs_embeds.
-        base = self._get_inner_model()
-        lang_model = getattr(base.model, "language_model", base.model)
-        per_layer_inputs = None
-        if hasattr(lang_model, "get_per_layer_inputs") and getattr(lang_model.config, "hidden_size_per_layer_input", 0):
-            prefix_ple = lang_model.get_per_layer_inputs(input_ids, None)
-            extra_ple = torch.zeros(
-                (bsz, 1 + self.num_queries, prefix_ple.shape[2], prefix_ple.shape[3]),
-                dtype=prefix_ple.dtype,
-                device=prefix_ple.device,
+        with amp_ctx:
+            inputs_embeds, prefix_mask = self._encode_multimodal_prefix(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                pixel_values=pixel_values,
+                image_position_ids=image_position_ids,
+                image_grid_thw=image_grid_thw,
             )
-            per_layer_inputs = torch.cat([prefix_ple, extra_ple], dim=1)
+            bsz = inputs_embeds.size(0)
+            embed_dtype = inputs_embeds.dtype
 
-        lang_kwargs: dict[str, Any] = {
-            "inputs_embeds": full_embeds,
-            "attention_mask": mask_4d,
-            "use_cache": False,
-            "return_dict": True,
-        }
-        if per_layer_inputs is not None:
-            lang_kwargs["per_layer_inputs"] = per_layer_inputs
-        outputs = lang_model(**lang_kwargs)
+            # Append 1 proprioception token + 56 learned action-query tokens (match FSDP2 param dtype)
+            proprio_dtype = self.proprio_proj[0].weight.dtype
+            proprio_tok = self.proprio_proj(proprio.to(proprio_dtype)).to(embed_dtype).unsqueeze(1)  # (B, 1, D)
+            queries = self.action_queries.to(embed_dtype).expand(bsz, -1, -1)  # (B, 56, D)
+
+            full_embeds = torch.cat([inputs_embeds, proprio_tok, queries], dim=1)
+            one_mask = torch.ones((bsz, 1), dtype=prefix_mask.dtype, device=prefix_mask.device)
+            full_prefix_mask = torch.cat([prefix_mask, one_mask], dim=1)
+
+            mask_4d = _build_prefix_bidirectional_mask(
+                full_prefix_mask,
+                num_queries=self.num_queries,
+                dtype=embed_dtype,
+            )
+
+            # Forward through Gemma 4's language model backbone.
+            # Gemma 4 E2B uses Per-Layer Embeddings (PLE): compute frozen per_layer_inputs under no_grad()
+            # and pad with zeros for the 1+56 continuous proprio/action-query tokens so Transformers never
+            # attempts an O(V) reverse-lookup from inputs_embeds.
+            base = self._get_inner_model()
+            lang_model = getattr(base.model, "language_model", base.model)
+            per_layer_inputs = None
+            if hasattr(lang_model, "get_per_layer_inputs") and getattr(lang_model.config, "hidden_size_per_layer_input", 0):
+                with torch.no_grad():
+                    prefix_ple = lang_model.get_per_layer_inputs(input_ids, None)
+                    extra_ple = torch.zeros(
+                        (bsz, 1 + self.num_queries, prefix_ple.shape[2], prefix_ple.shape[3]),
+                        dtype=prefix_ple.dtype,
+                        device=prefix_ple.device,
+                    )
+                    per_layer_inputs = torch.cat([prefix_ple, extra_ple], dim=1)
+
+            lang_kwargs: dict[str, Any] = {
+                "inputs_embeds": full_embeds,
+                "attention_mask": mask_4d,
+                "use_cache": False,
+                "return_dict": True,
+            }
+            if per_layer_inputs is not None:
+                lang_kwargs["per_layer_inputs"] = per_layer_inputs
+            outputs = lang_model(**lang_kwargs)
 
         head_dtype = self.action_norm.weight.dtype
         action_hidden = self.action_norm(outputs.last_hidden_state[:, -self.num_queries :, :].to(head_dtype))
@@ -351,12 +391,12 @@ class Gemma4ParallelActionModel(nn.Module):
         metrics: dict[str, torch.Tensor] = {}
 
         if cont_bins is not None and cont_norm is not None and gripper_cls is not None:
-            # 1. Exact 1-hot CE (ce_sigma <= 0) or Gaussian soft-label CE (ce_sigma > 0) for 6 continuous DoFs
+            # 1. Exact 1-hot CE (ce_sigma <= 0) or precomputed Gaussian soft-label CE (ce_sigma > 0)
             log_probs = F.log_softmax(cont_logits, dim=-1)
             if self.ce_sigma <= 0.0:
                 ce_loss = F.nll_loss(log_probs.reshape(-1, self.num_bins), cont_bins.reshape(-1))
             else:
-                soft_targets = gaussian_soft_targets(cont_bins, num_bins=self.num_bins, sigma=self.ce_sigma)
+                soft_targets = self._get_soft_target_table(cont_bins.device)[cont_bins]
                 ce_loss = -(soft_targets * log_probs).sum(dim=-1).mean()
 
             # 2. Differentiable expected-value L1 loss

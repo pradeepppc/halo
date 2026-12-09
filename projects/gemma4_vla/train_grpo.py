@@ -110,14 +110,34 @@ def rollout_grpo_episode(
     return transitions, round(partial, 4), False
 
 
+def _collate_transitions(items: list[ChunkTransition], device: torch.device) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Concatenate same-task transitions along dim 0 for fast mini-batched GRPO updates."""
+    keys = items[0].batch.keys()
+    batch = {
+        k: torch.cat([it.batch[k] for it in items], dim=0).to(device, non_blocking=True)
+        for k in keys
+    }
+    c_bins = torch.cat([it.cont_bins for it in items], dim=0).to(device, non_blocking=True)
+    g_cls = torch.cat([it.grip_cls for it in items], dim=0).to(device, non_blocking=True)
+    old_lps = torch.tensor([it.old_log_prob for it in items], dtype=torch.float32, device=device)
+    return batch, c_bins, g_cls, old_lps
+
+
 def main() -> None:
     os.environ.setdefault("MUJOCO_GL", "egl")
-    parser = argparse.ArgumentParser(description="Online GRPO RL for Gemma4ParallelActionModel on LIBERO-Spatial.")
+    parser = argparse.ArgumentParser(description="Multi-suite Online GRPO RL for Gemma4ParallelActionModel on LIBERO.")
     parser.add_argument("--sft_checkpoint", type=Path, required=True)
     parser.add_argument("--output_dir", type=Path, required=True)
+    parser.add_argument(
+        "--suites",
+        type=str,
+        default="libero_spatial",
+        help="Comma-separated LIBERO suites (e.g. libero_spatial,libero_object,libero_goal,libero_10)",
+    )
     parser.add_argument("--task_ids", type=str, default="0,1,2,3,4,5,6,7,8,9")
     parser.add_argument("--rounds", type=int, default=40)
     parser.add_argument("--group_size", type=int, default=6)
+    parser.add_argument("--update_batch_size", type=int, default=32)
     parser.add_argument("--image_size", type=int, default=224)
     parser.add_argument("--replan_steps", type=int, default=2)
     parser.add_argument("--temperature", type=float, default=0.20)
@@ -125,9 +145,21 @@ def main() -> None:
     parser.add_argument("--kl_beta", type=float, default=0.02)
     parser.add_argument("--clip_eps", type=float, default=0.2)
     parser.add_argument("--learning_rate", type=float, default=2e-5)
+    parser.add_argument("--no_gradient_checkpointing", action="store_true")
+    parser.add_argument("--save_every", type=int, default=10)
+    parser.add_argument("--modal_volume_name", type=str, default="")
     args = parser.parse_args()
 
     from libero.libero import benchmark
+
+    modal_vol = None
+    if args.modal_volume_name:
+        try:
+            import modal
+
+            modal_vol = modal.Volume.from_name(args.modal_volume_name)
+        except Exception as exc:
+            print(f"[warn] Could not bind Modal volume {args.modal_volume_name!r}: {exc}", flush=True)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     codec = ActionCodec.load(args.sft_checkpoint / "action_codec.json")
@@ -136,51 +168,64 @@ def main() -> None:
         device=device,
         is_trainable=True,
     )
-    policy.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    if not args.no_gradient_checkpointing:
+        policy.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     for p in policy.backbone.parameters():
         if p.requires_grad:
             p.data = p.data.float()
     ref_model = Gemma4ParallelActionModel.from_vla_checkpoint(args.sft_checkpoint, device=device)
     ref_model.eval()
     ref_model.requires_grad_(False)
-    processor = AutoProcessor.from_pretrained(policy.model_id)
+    processor = AutoProcessor.from_pretrained(policy.model_id, use_fast=True)
 
     trainable_params = [p for p in policy.parameters() if p.requires_grad]
-    optimizer = torch.optim.AdamW(trainable_params, lr=args.learning_rate, weight_decay=0.01)
+    optimizer = torch.optim.AdamW(
+        trainable_params,
+        lr=args.learning_rate,
+        weight_decay=0.01,
+        fused=device.type == "cuda",
+    )
 
-    suite = benchmark.get_benchmark_dict()["libero_spatial"]()
-    task_ids = [int(x) for x in args.task_ids.split(",") if x.strip()]
-    task_success_ema = {tid: 0.5 for tid in task_ids}
-    task_visits = {tid: 0 for tid in task_ids}
-    last_tid: int | None = None
+    suite_names = [s.strip() for s in args.suites.split(",") if s.strip()]
+    bench_dict = benchmark.get_benchmark_dict()
+    suites = {name: bench_dict[name]() for name in suite_names}
+    raw_tids = [int(x) for x in args.task_ids.split(",") if x.strip()]
+    task_pool: list[tuple[str, int]] = [
+        (sname, tid)
+        for sname in suite_names
+        for tid in raw_tids
+        if tid < suites[sname].n_tasks
+    ]
+    task_success_ema: dict[tuple[str, int], float] = {k: 0.5 for k in task_pool}
+    task_visits: dict[tuple[str, int], int] = {k: 0 for k in task_pool}
+    last_key: tuple[str, int] | None = None
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     codec.save(args.output_dir / "action_codec.json")
 
     for r in range(1, args.rounds + 1):
-        # First full pass visits every task round-robin so EMA estimates are grounded;
-        # afterward focus on learnable / non-saturated tasks (no back-to-back repeats).
-        if r <= len(task_ids):
-            tid = task_ids[r - 1]
+        # First full pass visits every (suite, task) round-robin; afterward focus on non-saturated tasks.
+        if r <= len(task_pool):
+            key = task_pool[r - 1]
         else:
-            candidates = [t for t in task_ids if t != last_tid] or task_ids
-            # Prioritize borderline tasks (0.05..0.85) + gently cover under-visited tasks
-            raw_w = []
-            for t in candidates:
-                ema = task_success_ema[t]
-                # Peak weight around 0.2–0.7 where GRPO has strong positive+negative signal; still explore 0.0 tasks
-                w = max(0.15, 1.0 - 0.8 * ema) / (1.0 + 0.15 * task_visits[t])
-                raw_w.append(w)
+            candidates = [k for k in task_pool if k != last_key] or task_pool
+            raw_w = [
+                max(0.15, 1.0 - 0.8 * task_success_ema[k]) / (1.0 + 0.15 * task_visits[k])
+                for k in candidates
+            ]
             weights = np.array(raw_w, dtype=np.float64)
             weights /= weights.sum()
-            tid = int(np.random.choice(candidates, p=weights))
-        last_tid = tid
-        task_visits[tid] += 1
+            key = candidates[int(np.random.choice(len(candidates), p=weights))]
+        last_key = key
+        task_visits[key] += 1
+        sname, tid = key
 
+        suite = suites[sname]
         task = suite.get_task(tid)
         init_states = load_task_init_states(suite, tid)
         init_idx = int(np.random.randint(0, len(init_states)))
         env = make_libero_env(task, resolution=max(256, args.image_size))
+        ep_max_steps = 520 if sname == "libero_10" else 260
 
         policy.eval()
         group_trajs: list[list[ChunkTransition]] = []
@@ -198,6 +243,7 @@ def main() -> None:
                 replan_steps=args.replan_steps,
                 temperature=args.temperature,
                 top_k=args.top_k,
+                max_steps=ep_max_steps,
             )
             group_trajs.append(trajs)
             rewards.append(rew)
@@ -205,60 +251,71 @@ def main() -> None:
         env.close()
 
         sr = sum(successes) / len(successes)
-        task_success_ema[tid] = 0.8 * task_success_ema[tid] + 0.2 * sr
+        task_success_ema[key] = 0.8 * task_success_ema[key] + 0.2 * sr
 
         rew_arr = np.array(rewards, dtype=np.float32)
         std = float(rew_arr.std())
         if std < 1e-6:
-            print(f"[round {r}/{args.rounds}] task={tid} sr={sr:.2f} rewards={rewards} (zero variance, skip)", flush=True)
+            print(f"[round {r}/{args.rounds}] {sname}/task={tid} sr={sr:.2f} rewards={rewards} (zero variance, skip)", flush=True)
             continue
 
         advs = (rew_arr - float(rew_arr.mean())) / (std + 1e-6)
-        policy.train()
-        optimizer.zero_grad()
-
-        total_loss_val = 0.0
-        total_steps = sum(len(t) for t in group_trajs)
+        flat_items: list[ChunkTransition] = []
+        flat_advs: list[float] = []
         for traj, adv in zip(group_trajs, advs):
-            adv_t = torch.tensor(float(adv), dtype=torch.float32, device=device)
             for tr in traj:
-                batch = {k: v.to(device) for k, v in tr.batch.items()}
-                c_bins = tr.cont_bins.to(device)
-                g_cls = tr.grip_cls.to(device)
+                flat_items.append(tr)
+                flat_advs.append(float(adv))
 
-                out = policy(**batch)
-                new_lp = chunk_log_prob(out.cont_logits, out.gripper_logits, c_bins, g_cls)
-                with torch.no_grad():
-                    ref_out = ref_model(**batch)
-                    ref_lp = chunk_log_prob(ref_out.cont_logits, ref_out.gripper_logits, c_bins, g_cls)
+        total_steps = len(flat_items)
+        mb_size = max(1, args.update_batch_size)
+        n_tok = float(policy.num_queries)
 
-                # Length-normalized per-token ratio & KL over the 56 action tokens (H=8 x 7 DoF)
-                n_tok = float(policy.num_queries)
-                log_ratio = (new_lp - tr.old_log_prob) / n_tok
-                ratio = torch.exp(log_ratio.clamp(-10.0, 10.0))
-                surr1 = ratio * adv_t
-                surr2 = torch.clamp(ratio, 1.0 - args.clip_eps, 1.0 + args.clip_eps) * adv_t
-                kl = ((new_lp - ref_lp) / n_tok).pow(2) * 0.5
-                step_loss = (-torch.minimum(surr1, surr2) + args.kl_beta * kl).mean() / max(1, total_steps)
-                step_loss.backward()
-                total_loss_val += float(step_loss.item())
+        policy.train()
+        optimizer.zero_grad(set_to_none=True)
+        total_loss_t = torch.zeros((), dtype=torch.float32, device=device)
+
+        for start in range(0, total_steps, mb_size):
+            end = min(start + mb_size, total_steps)
+            batch, c_bins, g_cls, old_lps = _collate_transitions(flat_items[start:end], device)
+            adv_t = torch.tensor(flat_advs[start:end], dtype=torch.float32, device=device)
+
+            out = policy(**batch)
+            new_lp = chunk_log_prob(out.cont_logits, out.gripper_logits, c_bins, g_cls)
+            with torch.inference_mode():
+                ref_out = ref_model(**batch)
+                ref_lp = chunk_log_prob(ref_out.cont_logits, ref_out.gripper_logits, c_bins, g_cls)
+
+            log_ratio = (new_lp - old_lps) / n_tok
+            ratio = torch.exp(log_ratio.clamp(-10.0, 10.0))
+            surr1 = ratio * adv_t
+            surr2 = torch.clamp(ratio, 1.0 - args.clip_eps, 1.0 + args.clip_eps) * adv_t
+            kl = ((new_lp - ref_lp) / n_tok).pow(2) * 0.5
+            mb_loss = (-torch.minimum(surr1, surr2) + args.kl_beta * kl).sum() / max(1, total_steps)
+            mb_loss.backward()
+            total_loss_t += mb_loss.detach()
 
         torch.nn.utils.clip_grad_norm_(trainable_params, 1.0)
         optimizer.step()
         print(
-            f"[round {r}/{args.rounds}] task={tid} sr={sr:.2f} mean_r={rew_arr.mean():.3f} loss={total_loss_val:.4f}",
+            f"[round {r}/{args.rounds}] {sname}/task={tid} sr={sr:.2f} mean_r={rew_arr.mean():.3f} loss={float(total_loss_t.item()):.4f} steps={total_steps}",
             flush=True,
         )
 
-        if r % 10 == 0 or r == args.rounds:
+        if r % args.save_every == 0 or r == args.rounds:
             ckpt = args.output_dir / f"round-{r}"
             policy.save_vla_checkpoint(ckpt)
             codec.save(ckpt / "action_codec.json")
+            if modal_vol is not None:
+                modal_vol.commit()
 
     final_dir = args.output_dir / "final"
     policy.save_vla_checkpoint(final_dir)
     codec.save(final_dir / "action_codec.json")
-    print(json.dumps({"finished": True, "final_checkpoint": str(final_dir), "task_ema": task_success_ema}, indent=2))
+    if modal_vol is not None:
+        modal_vol.commit()
+    ema_out = {f"{s}:{t}": round(v, 4) for (s, t), v in task_success_ema.items()}
+    print(json.dumps({"finished": True, "final_checkpoint": str(final_dir), "task_ema": ema_out}, indent=2))
 
 
 if __name__ == "__main__":
