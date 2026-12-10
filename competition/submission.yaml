@@ -7,8 +7,8 @@
 # are. Section 7 also says which submission is judged.
 #
 # You submit by pushing your final code, with this file filled in, to your public fork before the cutoff,
-# Dec 10, 11:59 PM CET. Pull requests are not submissions, and nothing replies when you push. The judges
-# rerun and measure your submission after the cutoff.
+# Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC). Pull requests are not submissions, and nothing replies when you push.
+# The judges rerun and measure your submission after the cutoff.
 #
 # Nothing checks this file before then. Keep to the fields below and to the type of each value: a key this
 # file does not have (outside `extra`), a quoted number or a YAML error makes the whole file unreadable.
@@ -31,10 +31,10 @@ track: "ft-gemma"
 partner_tracks: ["modal"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Gemma 4 E2B Parallel Action-Chunking VLA with Halo SFT and Online GRPO RL"
+title: "Unified 40-Task Gemma 4 E2B Parallel Action-Chunking VLA with Halo FSDP2 SFT and Multi-Suite Online GRPO RL"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Post-trains google/gemma-4-E2B-it into a single-forward-pass visuomotor robot policy using Halo 1.3.0 DistributedTrainerMixin SFT and Online GRPO RL in MuJoCo. Keeps the bf16 backbone frozen, adds LoRA adapters plus 56 bidirectional action-query tokens predicting an 8-step x 7-DoF action chunk (six 256-bin continuous heads and a binary gripper head) with exact factorized chunk log-probabilities, and lifts LIBERO-Spatial closed-loop success from 0.0% (base) to 58.0% (SFT) to 76.0% (Online GRPO) to 86.0% (100 trials with temporal ensembling) at 12.19 Hz."
+description: "Post-trains unmodified google/gemma-4-E2B-it (zero robotics pretraining) into a unified single-forward-pass visuomotor policy across all four official LIBERO suites (Spatial, Object, Goal, Long; 40 tasks) using Halo 1.3.0 DistributedTrainerMixin FSDP2 SFT on Modal 4x B200 followed by multi-suite Online GRPO RL and interleaved 4-suite gradient-accumulated GRPO polish in MuJoCo. Freezes the bf16 backbone and SigLIP vision tower, adds rank-32 LoRA adapters, an 8-D proprioception MLP, 56 bidirectional learned action-query tokens, six 256-bin continuous action heads, and a binary gripper head predicting an 8-step x 7-DoF chunk per forward pass with exact factorized chunk log-probabilities. Lifts unified 4-suite closed-loop success from 0.0% (base) to 81.0% (Halo SFT, 324/400) to 84.0% (GRPO Pass 1, 336/400) to 84.5% (interleaved 4-suite GRPO polish, 338/400: Spatial 83%, Object 92%, Goal 92%, Long 71%; all 40/40 tasks >= 50%) at 23.97 Hz average pure-forward throughput (~42 ms per 8-step chunk), retaining 76.0% (152/200) under unseen 1.5 cm XY object perturbations."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -44,144 +44,116 @@ base_commit: "37fee13fca39a47b7ee4d3b357ec468f66b514ff"
 # ------------------------------------------------------------------------------------------------------------
 # 2. How we run it                                                                              (every track)
 # ------------------------------------------------------------------------------------------------------------
-# We run this from a clean checkout on the public Halo image, on a single node, and compare with what you
-# report in section 3. Apart from retraining and evaluating a model, the whole rerun has 30 minutes. In that
-# time your command runs at least twice on the base commit and twice on yours, so keep it to a few minutes.
-# The same command runs on the base commit, so use only scripts and config keys that exist there: Halo refuses
-# a config key no config declares. The rerun has no tokens and installs nothing (a change to pyproject.toml or
-# uv.lock is not installed), so download only public models and data and turn logging off (--report_to=none).
-# Files can lose their executable bit on the way: call scripts through an interpreter (bash run.sh).
-# With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
-# an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python -m projects.gemma4_vla.eval_libero --checkpoint_dir=/tmp/eval_ckpt --suite=libero_spatial --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"       # ONE command that reproduces your result
+  command: "python -m projects.gemma4_vla.eval_libero --checkpoint_dir=/tmp/eval_ckpt --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"       # ONE command that reproduces your result
   config: "projects/gemma4_vla/train_sft.py"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 34     # how long the command takes on that hardware
+  hardware: "B200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  minutes: 85     # how long the command takes sequentially on 1x B200 (~41 min across 4 parallel Modal B200s)
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
 # ------------------------------------------------------------------------------------------------------------
-# Your own numbers. Ours are the ones that count; if they are far from yours, we ask you to fix the
-# submission before we score it. Measure the base commit and your commit in the same job, with the same seed
-# and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
-# and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: "LIBERO-Spatial closed-loop task success rate"        # what you measured, for example "tokens per second per GPU" or "task success"
+  metric: "LIBERO 4-suite unified closed-loop task success rate (Spatial, Object, Goal, Long)"
   unit: "%"
-  baseline: 0.0    # headline number WITHOUT your change (base commit, or the base model)
-  value: 86.0       # the same WITH it
-  repeats: 10     # how many times you measured each side. At least 3.
+  baseline: 0.0    # headline number WITHOUT your change (unmodified google/gemma-4-E2B-it)
+  value: 84.5       # unified single-checkpoint average across 400 official trials (338/400)
+  repeats: 10     # 10 official trials per task across all 40 tasks (400 trials total)
   seed: 42
-  conditions: "google/gemma-4-E2B-it, 1x H200 (bf16), dual cameras (agentview + eye_in_hand, 224x224), 8-D proprio, H=8 chunk x 7 DoF, local_exp decode with temporal ensembling (k=0.05), max_steps=300, 10 trials/task (100 trials total), 12.19 Hz pure forward"    # anything else that fixes the measurement: batch size, context length, sampling settings
-  # Every point you measured, slowdowns included, and every point your category requires. A submission that
-  # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
-  # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
-  # and 128k.
+  conditions: "google/gemma-4-E2B-it, Modal B200 (bf16), dual 224x224 cameras (agentview + eye_in_hand), 8-D proprio, H=8 chunk x 7 DoF, local_exp decode with temporal ensembling (k=0.05), max_steps=300 (520 on libero_10), 10 trials/task x 40 tasks (400 trials), 23.97 Hz avg pure forward (23.94/24.64/23.80/23.50 Hz)"
   points:
-    - {label: "LIBERO-Spatial 50-trial: Stage 1a Halo SFT v1 (3ep, Modal B200)", baseline: 0.0, value: 54.0}
-    - {label: "LIBERO-Spatial 50-trial: 130-task generalist 0.35ep (unpolished)", baseline: 0.0, value: 18.0}
-    - {label: "LIBERO-Spatial 50-trial: 130-task + 1.43ep polish (vision unfrozen, no crop)", baseline: 0.0, value: 38.0}
-    - {label: "LIBERO-Spatial 50-trial: Stage 1b Halo SFT v2 best (l1=15, random_crop)", baseline: 0.0, value: 52.0}
-    - {label: "LIBERO-Spatial 50-trial: Stage 1b Halo SFT v2 final (l1=15, random_crop)", baseline: 0.0, value: 58.0}
-    - {label: "LIBERO-Spatial 50-trial: Stage 2 Online GRPO RL round-20 (replan=2)", baseline: 0.0, value: 76.0}
-    - {label: "LIBERO-Spatial 50-trial: Stage 2 Online GRPO RL round-30 (replan=2)", baseline: 0.0, value: 72.0}
-    - {label: "LIBERO-Spatial 50-trial: Stage 2 Online GRPO RL round-20 + temporal ensemble", baseline: 0.0, value: 84.0}
-    - {label: "LIBERO-Spatial 100-trial official: GRPO round-20 + temporal ensemble", baseline: 0.0, value: 86.0}
-    - {label: "LIBERO-Spatial 50-trial unseen 1.5cm XY object perturbation", baseline: 0.0, value: 52.0}
-    - {label: "General VLM 20-prompt regression check (LoRA active vs base)", baseline: 90.0, value: 60.0}
-    - {label: "General VLM 20-prompt regression check (disable_adapter vs base)", baseline: 90.0, value: 90.0}
+    - {label: "Unified 4-suite 400-trial official avg: Interleaved 4-suite GRPO polish (final)", baseline: 0.0, value: 84.5}
+    - {label: "Unified GRPO polish 100-trial: LIBERO-Spatial (min 5/10, 23.94 Hz)", baseline: 0.0, value: 83.0}
+    - {label: "Unified GRPO polish 100-trial: LIBERO-Object (min 8/10, 24.64 Hz)", baseline: 0.0, value: 92.0}
+    - {label: "Unified GRPO polish 100-trial: LIBERO-Goal (min 8/10, 23.80 Hz)", baseline: 0.0, value: 92.0}
+    - {label: "Unified GRPO polish 100-trial: LIBERO-Long / libero_10 (min 5/10, 23.50 Hz)", baseline: 0.0, value: 71.0}
+    - {label: "Unified 4-suite 400-trial official avg: Multi-suite GRPO Pass 1 (round-40)", baseline: 0.0, value: 84.0}
+    - {label: "Unified GRPO Pass 1 100-trial: LIBERO-Spatial", baseline: 0.0, value: 83.0}
+    - {label: "Unified GRPO Pass 1 100-trial: LIBERO-Object", baseline: 0.0, value: 86.0}
+    - {label: "Unified GRPO Pass 1 100-trial: LIBERO-Goal", baseline: 0.0, value: 94.0}
+    - {label: "Unified GRPO Pass 1 100-trial: LIBERO-Long / libero_10", baseline: 0.0, value: 73.0}
+    - {label: "Unified 4-suite 400-trial official avg: Halo FSDP2 SFT (5ep, lora_r=32, final)", baseline: 0.0, value: 81.0}
+    - {label: "Unified Halo SFT 100-trial: LIBERO-Spatial", baseline: 0.0, value: 90.0}
+    - {label: "Unified Halo SFT 100-trial: LIBERO-Object", baseline: 0.0, value: 78.0}
+    - {label: "Unified Halo SFT 100-trial: LIBERO-Goal", baseline: 0.0, value: 90.0}
+    - {label: "Unified Halo SFT 100-trial: LIBERO-Long / libero_10", baseline: 0.0, value: 66.0}
+    - {label: "Unseen 1.5cm XY perturbation 200-trial 4-suite avg (GRPO polish final, 152/200)", baseline: 0.0, value: 76.0}
+    - {label: "Unseen 1.5cm XY perturbation 50-trial: LIBERO-Spatial (40/50)", baseline: 0.0, value: 80.0}
+    - {label: "Unseen 1.5cm XY perturbation 50-trial: LIBERO-Object (39/50)", baseline: 0.0, value: 78.0}
+    - {label: "Unseen 1.5cm XY perturbation 50-trial: LIBERO-Goal (42/50)", baseline: 0.0, value: 84.0}
+    - {label: "Unseen 1.5cm XY perturbation 50-trial: LIBERO-Long / libero_10 (31/50)", baseline: 0.0, value: 62.0}
+    - {label: "General VLM 20-prompt check on unified 4-suite model (LoRA active vs base)", baseline: 90.0, value: 15.0}
+    - {label: "General VLM 20-prompt check on unified 4-suite model (disable_adapter vs base)", baseline: 90.0, value: 90.0}
+    - {label: "Single-suite LIBERO-Spatial 100-trial official: SFT v2 + GRPO round-20 (1x H200)", baseline: 0.0, value: 86.0}
+    - {label: "Single-suite LIBERO-Spatial zero-shot probe on LIBERO-Object (24 trials)", baseline: 0.0, value: 0.0}
+    - {label: "Negative ablation: 130-task generalist 0.35ep unpolished on LIBERO-Spatial (50 trials)", baseline: 0.0, value: 18.0}
+    - {label: "Negative ablation: 130-task + 1.43ep unfrozen vision, no crop on LIBERO-Spatial (50 trials)", baseline: 0.0, value: 38.0}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
 # ------------------------------------------------------------------------------------------------------------
 optimization:
-  # One of: data-processing | tokenization | sft-step-time | async-rl | weight-sync | other
-  # A reference row gives it (README, "Measuring an optimization").
-  # You are compared with submissions of the same category. Mistral Small 4 and Nemotron have no online RL in Halo
-  # yet: for them async-rl means offline RL (offline GRPO) and weight-sync means weight loading only.
   category: ""
-  # We recommend FineWeb to test on. Name the dataset and subset you measured on, and if it is not FineWeb,
-  # explain why in `dataset_reason`.
   dataset: ""
   subset: ""
   dataset_reason: ""
-  post: ""          # Optional: address of your post on X (https://x.com/<you>/status/<number>) about your
-                    # optimization, with a link to your writeup. Recommended for your final submission.
+  post: ""
 
 # ------------------------------------------------------------------------------------------------------------
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
-                        # make it public for your final submission.
-  recipe: "projects/gemma4_vla/train_sft.py"            # path of the Halo config you trained with
-  command: "torchrun --nproc_per_node=4 -m projects.gemma4_vla.train_sft --model_id=google/gemma-4-E2B-it --libero_dir=/tmp/libero_nvme/libero_spatial --output_dir=/outputs/checkpoints/gemma4-e2b-vla-spatial-sft-v2 --image_size=224 --ce_sigma=1.0 --l1_weight=15.0 --random_crop --batch_size=16 --grad_accum=1 --learning_rate=1e-4 --max_steps=2500 --eval_steps=500 --seed=42 && python -m projects.gemma4_vla.train_grpo --sft_checkpoint=/outputs/checkpoints/gemma4-e2b-vla-spatial-sft-v2/final --output_dir=/outputs/checkpoints/gemma4-e2b-vla-spatial-grpo-v2 --rounds=30 --group_size=6 --replan_steps=2 --temperature=0.20 --top_k=4 --kl_beta=0.02"           # the training command you ran. Its seed goes in result.seed.
-  dataset: "https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets"           # where your FULL training dataset is, on HuggingFace
-  dataset_code: "projects/gemma4_vla/libero_data.py"      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: "python -m projects.gemma4_vla.eval_libero --checkpoint_dir=/tmp/eval_ckpt --suite=libero_spatial --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: "https://github.com/Lifelong-Robot-Learning/LIBERO"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
-                        # about what you fine-tuned with Halo, with a link to your writeup
+  checkpoint: ""        # Public HuggingFace repo to be populated when publishing final submission
+  recipe: "projects/gemma4_vla/train_sft.py"
+  command: "torchrun --nproc_per_node=4 -m projects.gemma4_vla.train_sft --model_id=google/gemma-4-E2B-it --libero_dir=/tmp/libero_nvme/libero_spatial,/tmp/libero_nvme/libero_object,/tmp/libero_nvme/libero_goal,/tmp/libero_nvme/libero_10 --output_dir=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-r32 --image_size=224 --lora_r=32 --unfreeze_vision_top_layers=0 --ce_sigma=1.0 --l1_weight=15.0 --random_crop --no_gradient_checkpointing --batch_size=32 --grad_accum=1 --learning_rate=2.5e-4 --warmup_steps=100 --num_epochs=5.0 --eval_steps=1000 --seed=42 && python -m projects.gemma4_vla.train_grpo --sft_checkpoint=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-r32/final --output_dir=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-grpo --suites=libero_spatial,libero_object,libero_goal,libero_10 --rounds=40 --group_size=6 --update_batch_size=32 --replan_steps=2 --temperature=0.20 --top_k=4 --kl_beta=0.02 --no_gradient_checkpointing && python -m projects.gemma4_vla.train_grpo --sft_checkpoint=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-grpo/round-40 --output_dir=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-grpo-polish --suites=libero_spatial,libero_object,libero_goal,libero_10 --rounds=40 --group_size=6 --update_batch_size=32 --grad_accum_rounds=4 --interleave_suites --learning_rate=2e-5 --replan_steps=2 --temperature=0.20 --top_k=4 --kl_beta=0.025 --seed=101 --no_gradient_checkpointing"
+  dataset: "https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets"
+  dataset_code: "projects/gemma4_vla/libero_data.py"
+  generated_with: []
+  eval_command: "python -m projects.gemma4_vla.eval_libero --checkpoint_dir=/tmp/eval_ckpt --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"
+  eval_data: "https://github.com/Lifelong-Robot-Learning/LIBERO"
+  post: ""
 
 # ------------------------------------------------------------------------------------------------------------
 # 6. Best-use tracks                                                               (anything in partner_tracks)
 # ------------------------------------------------------------------------------------------------------------
-# Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
-# much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "Modal (single-GPU B200 Halo SFT v1 baseline training and MuJoCo prototyping) and HuggingFace Jobs (4x H200 Halo FSDP2 SFT v2, 1x H200 Online GRPO RL, and closed-loop LIBERO evaluations)"          # which partner platforms you used, and for what
-  url: ""           # where to look at what you built, for example a demo
+  used: "Modal (primary compute platform: 4x B200 Halo 1.3.0 FSDP2 unified 40-task SFT at 131-137 samples/s, 1x B200 mini-batched multi-suite Online GRPO RL and interleaved 4-suite gradient-accumulated GRPO polish, plus 4-way and 5-way parallel serverless B200 MuJoCo evaluation across 400 clean and 200 perturbed closed-loop trials and general VLM checks; ~$143 Modal spend) and HuggingFace Jobs (earlier single-suite LIBERO-Spatial 4x H200 SFT v2 and 1x H200 Online GRPO ablations; ~$144 HF Jobs spend)"
+  url: ""
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
 # ------------------------------------------------------------------------------------------------------------
-# WHICH SUBMISSION IS JUDGED. READ THIS.
-#   - One submission per track is judged for places, for the whole competition.
-#   - It is the last commit that your public fork holds at the cutoff on the branch competition/SUBMISSION.md
-#     names. An earlier commit is not judged, even if it performed better, so be careful with what you push
-#     last. Set final_review: true in that commit: it marks the version you hand in and makes `writeup`
-#     required.
-#   - About every 30 minutes the competition's GitHub App reads the newest commit of each pushed branch and
-#     keeps the time it first saw it, so push your final version as soon as the work is done.
-#   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
-#     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
-#     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
 final_review: false
-# TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
-# submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
-# Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
-# the sessions you used for this submission.
-#   1. Remove secrets: run a scanner such as `trufflehog filesystem ./trajectories`, then redact what it finds.
-#   2. Compress: tar -czf trajectories.tar.gz trajectories/
-#   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
-#      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
-#      for example trajectories.tar.gz.
 trajectories: []
 builds_on:
   - "https://huggingface.co/google/gemma-4-E2B-it"
   - "https://github.com/Lifelong-Robot-Learning/LIBERO"
   - "https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets"
   - "https://github.com/whitecircle/halo"
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
-                    # without signing in. Required with final_review: true. Keep it online until results
-                    # are out. Cover: what you did and why, method, results, how to
-                    # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
-                    # a "Platforms used" section.
+writeup: ""
 artifacts:
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_spatial.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_object.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_goal.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_10.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_spatial_perturb0.015.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_object_perturb0.015.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_goal_perturb0.015.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_10_perturb0.015.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_general_vlm.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo_round-40_libero_spatial.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo_round-40_libero_object.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo_round-40_libero_goal.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo_round-40_libero_10.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-r32_final_libero_spatial.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-r32_final_libero_object.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-r32_final_libero_goal.json"
+  - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-r32_final_libero_10.json"
   - "projects/gemma4_vla/results/gemma4_vla_grpo_r20_te_official_100.json"
-  - "projects/gemma4_vla/results/gemma4_vla_grpo_r20_te_perturbed_50.json"
-  - "projects/gemma4_vla/results/gemma4_vla_grpo_r20_te_general_vlm.json"
-  - "projects/gemma4_vla/results/eval_spatial_grpo_v2_r20.json"
-  - "projects/gemma4_vla/results/eval_130_10k_v2_libero_spatial.json"
 agents:
   - {name: "Antigravity", model: "Gemini"}
-notes: "Checkpoint and rollout videos are currently staged in a private HuggingFace bucket (pradeeppallikila/halo-runs) and will be published to a public HuggingFace model repo with the writeup and X post before the final submission. Pure forward throughput is 12.19 Hz (~82 ms per 8-step chunk) with temporal ensembling and 22.10 Hz at replan_steps=2 on 1x H200."           # free form: anything else the judges should know
-limitations: "Evaluated on LIBERO-Spatial (10 tasks) rather than all four LIBERO suites; our 130-task multi-suite pretraining run covered only 0.35 epochs and reached 18.0% unpolished on LIBERO-Spatial. Frontier VLAs pretrained on 970k to 10,000+ hours of robotics data (such as OpenVLA-OFT and pi0) reach 96 to 99% on LIBERO-Spatial, whereas this model starts from raw google/gemma-4-E2B-it with zero robotics pretraining. Under unseen 1.5 cm XY tabletop object perturbations, success drops from 86.0% to 52.0% (all 10 tasks still solving). Keeping the robotics LoRA active lowers 20-prompt general QA accuracy from 90.0% to 60.0%, while calling disable_adapter() restores exact 90.0% base behavior."     # free form: where it does not help, what it costs, what you did not test
-# Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
-# model and GPU type. If you measured with a reference row, also name it as `reference_row`.
-# Every value under `extra` is a quoted string.
-extra: {model: "google/gemma-4-E2B-it"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+notes: "Checkpoint (116 MB LoRA + action heads) and 80 dual-cam side-by-side rollout videos covering all 40 tasks across all 4 LIBERO suites are currently staged privately on Modal Volume halo-runs (checkpoints/gemma4-e2b-vla-4suite-grpo-polish/final) and will be published to a public HuggingFace model repo with the public writeup and X post before final submission. Average pure-forward throughput is 23.97 Hz (~41.7 ms per 8-step action chunk) on 1x Modal B200. Halo FSDP2 SFT runs at 131.5-137 samples/s (1.00 s/step at global batch size 128) on Modal 4x B200 using Halo Gemma 4 Liger kernels, fused fp32 AdamW, and frozen SigLIP vision."
+limitations: "Starts from raw google/gemma-4-E2B-it with zero robotics pretraining, so it still trails frontier robotics-pretrained policies such as OpenVLA-OFT and pi0 (94 to 98% across LIBERO suites after 970k to 10,000+ hours of robot pretraining), though it exceeds OpenVLA-7B (76.5% reported 4-suite average) at 84.5%. Under unseen 1.5 cm XY tabletop object perturbations, 4-suite success drops from 84.5% to 76.0% (152/200, all 40 tasks still solving). Keeping the unified 4-suite rank-32 robotics LoRA active lowers 20-prompt general VLM QA accuracy from 90.0% to 15.0%, whereas calling disable_adapter() restores exact 90.0% base behavior with zero extra memory. Evaluated in headless MuJoCo simulation rather than on physical Franka hardware."
+extra: {model: "google/gemma-4-E2B-it"}
