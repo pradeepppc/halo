@@ -267,15 +267,20 @@ def eval_all_4_suites(
 )
 def train_grpo(
     sft_ckpt_name: str = "gemma4-e2b-vla-4suite-r32/final",
+    ref_ckpt_name: str = "",
     run_name: str = "gemma4-e2b-vla-4suite-grpo",
     suites: str = "libero_spatial,libero_object,libero_goal,libero_10",
     rounds: int = 80,
     group_size: int = 6,
     update_batch_size: int = 32,
+    grad_accum_rounds: int = 1,
+    interleave_suites: bool = False,
+    learning_rate: float = 2e-5,
     replan_steps: int = 2,
     temperature: float = 0.20,
     top_k: int = 4,
     kl_beta: float = 0.02,
+    seed: int = 42,
     save_every: int = 20,
 ) -> None:
     """Run mini-batched multi-suite Online GRPO RL on Modal B200 across all 40 LIBERO tasks."""
@@ -296,13 +301,24 @@ def train_grpo(
         f"--rounds={rounds}",
         f"--group_size={group_size}",
         f"--update_batch_size={update_batch_size}",
+        f"--grad_accum_rounds={grad_accum_rounds}",
+        f"--learning_rate={learning_rate}",
         f"--replan_steps={replan_steps}",
         f"--temperature={temperature}",
         f"--top_k={top_k}",
         f"--kl_beta={kl_beta}",
+        f"--seed={seed}",
         f"--save_every={save_every}",
         "--no_gradient_checkpointing",
         "--modal_volume_name=halo-runs",
     ]
+    if interleave_suites:
+        cmd.append("--interleave_suites")
+    if ref_ckpt_name:
+        stage_ref = Path("/tmp/grpo_ref_ckpt")
+        if stage_ref.exists():
+            shutil.rmtree(stage_ref)
+        shutil.copytree(f"/mnt/halo/checkpoints/{ref_ckpt_name}", stage_ref)
+        cmd.append(f"--ref_checkpoint={stage_ref}")
     subprocess.run(cmd, cwd="/workspace", check=True)
     VOLUME.commit()

@@ -127,6 +127,12 @@ def main() -> None:
     os.environ.setdefault("MUJOCO_GL", "egl")
     parser = argparse.ArgumentParser(description="Multi-suite Online GRPO RL for Gemma4ParallelActionModel on LIBERO.")
     parser.add_argument("--sft_checkpoint", type=Path, required=True)
+    parser.add_argument(
+        "--ref_checkpoint",
+        type=Path,
+        default=None,
+        help="Optional frozen KL reference checkpoint (defaults to --sft_checkpoint).",
+    )
     parser.add_argument("--output_dir", type=Path, required=True)
     parser.add_argument(
         "--suites",
@@ -138,6 +144,17 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=40)
     parser.add_argument("--group_size", type=int, default=6)
     parser.add_argument("--update_batch_size", type=int, default=32)
+    parser.add_argument(
+        "--grad_accum_rounds",
+        type=int,
+        default=1,
+        help="Accumulate GRPO gradients across N rounds before stepping optimizer (e.g. 4 with --interleave_suites for balanced 4-suite updates).",
+    )
+    parser.add_argument(
+        "--interleave_suites",
+        action="store_true",
+        help="Cycle suites 1-by-1 (Spatial[i], Object[i], Goal[i], Long[i]) instead of finishing one suite before starting the next.",
+    )
     parser.add_argument("--image_size", type=int, default=224)
     parser.add_argument("--replan_steps", type=int, default=2)
     parser.add_argument("--temperature", type=float, default=0.20)
@@ -145,10 +162,16 @@ def main() -> None:
     parser.add_argument("--kl_beta", type=float, default=0.02)
     parser.add_argument("--clip_eps", type=float, default=0.2)
     parser.add_argument("--learning_rate", type=float, default=2e-5)
+    parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--no_gradient_checkpointing", action="store_true")
     parser.add_argument("--save_every", type=int, default=10)
     parser.add_argument("--modal_volume_name", type=str, default="")
     args = parser.parse_args()
+
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
 
     from libero.libero import benchmark
 
@@ -173,7 +196,8 @@ def main() -> None:
     for p in policy.backbone.parameters():
         if p.requires_grad:
             p.data = p.data.float()
-    ref_model = Gemma4ParallelActionModel.from_vla_checkpoint(args.sft_checkpoint, device=device)
+    ref_ckpt = args.ref_checkpoint or args.sft_checkpoint
+    ref_model = Gemma4ParallelActionModel.from_vla_checkpoint(ref_ckpt, device=device)
     ref_model.eval()
     ref_model.requires_grad_(False)
     processor = AutoProcessor.from_pretrained(policy.model_id, use_fast=True)
@@ -190,12 +214,20 @@ def main() -> None:
     bench_dict = benchmark.get_benchmark_dict()
     suites = {name: bench_dict[name]() for name in suite_names}
     raw_tids = [int(x) for x in args.task_ids.split(",") if x.strip()]
-    task_pool: list[tuple[str, int]] = [
-        (sname, tid)
-        for sname in suite_names
-        for tid in raw_tids
-        if tid < suites[sname].n_tasks
-    ]
+    if args.interleave_suites:
+        task_pool: list[tuple[str, int]] = [
+            (sname, tid)
+            for tid in raw_tids
+            for sname in suite_names
+            if tid < suites[sname].n_tasks
+        ]
+    else:
+        task_pool = [
+            (sname, tid)
+            for sname in suite_names
+            for tid in raw_tids
+            if tid < suites[sname].n_tasks
+        ]
     task_success_ema: dict[tuple[str, int], float] = {k: 0.5 for k in task_pool}
     task_visits: dict[tuple[str, int], int] = {k: 0 for k in task_pool}
     last_key: tuple[str, int] | None = None
@@ -203,14 +235,22 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     codec.save(args.output_dir / "action_codec.json")
 
+    grad_accum_rounds = max(1, args.grad_accum_rounds)
+    accum_active = 0
+    opt_steps = 0
+    optimizer.zero_grad(set_to_none=True)
+
     for r in range(1, args.rounds + 1):
         # First full pass visits every (suite, task) round-robin; afterward focus on non-saturated tasks.
         if r <= len(task_pool):
             key = task_pool[r - 1]
         else:
-            candidates = [k for k in task_pool if k != last_key] or task_pool
+            if len(suite_names) > 1 and last_key is not None:
+                candidates = [k for k in task_pool if k[0] != last_key[0]] or task_pool
+            else:
+                candidates = [k for k in task_pool if k != last_key] or task_pool
             raw_w = [
-                max(0.15, 1.0 - 0.8 * task_success_ema[k]) / (1.0 + 0.15 * task_visits[k])
+                max(0.15, 1.0 - 0.8 * task_success_ema[k]) / (1.0 + 0.5 * task_visits[k])
                 for k in candidates
             ]
             weights = np.array(raw_w, dtype=np.float64)
@@ -257,50 +297,55 @@ def main() -> None:
         std = float(rew_arr.std())
         if std < 1e-6:
             print(f"[round {r}/{args.rounds}] {sname}/task={tid} sr={sr:.2f} rewards={rewards} (zero variance, skip)", flush=True)
-            continue
+        else:
+            advs = (rew_arr - float(rew_arr.mean())) / (std + 1e-6)
+            flat_items: list[ChunkTransition] = []
+            flat_advs: list[float] = []
+            for traj, adv in zip(group_trajs, advs):
+                for tr in traj:
+                    flat_items.append(tr)
+                    flat_advs.append(float(adv))
 
-        advs = (rew_arr - float(rew_arr.mean())) / (std + 1e-6)
-        flat_items: list[ChunkTransition] = []
-        flat_advs: list[float] = []
-        for traj, adv in zip(group_trajs, advs):
-            for tr in traj:
-                flat_items.append(tr)
-                flat_advs.append(float(adv))
+            total_steps = len(flat_items)
+            mb_size = max(1, args.update_batch_size)
+            n_tok = float(policy.num_queries)
 
-        total_steps = len(flat_items)
-        mb_size = max(1, args.update_batch_size)
-        n_tok = float(policy.num_queries)
+            policy.train()
+            total_loss_t = torch.zeros((), dtype=torch.float32, device=device)
 
-        policy.train()
-        optimizer.zero_grad(set_to_none=True)
-        total_loss_t = torch.zeros((), dtype=torch.float32, device=device)
+            for start in range(0, total_steps, mb_size):
+                end = min(start + mb_size, total_steps)
+                batch, c_bins, g_cls, old_lps = _collate_transitions(flat_items[start:end], device)
+                adv_t = torch.tensor(flat_advs[start:end], dtype=torch.float32, device=device)
 
-        for start in range(0, total_steps, mb_size):
-            end = min(start + mb_size, total_steps)
-            batch, c_bins, g_cls, old_lps = _collate_transitions(flat_items[start:end], device)
-            adv_t = torch.tensor(flat_advs[start:end], dtype=torch.float32, device=device)
+                out = policy(**batch)
+                new_lp = chunk_log_prob(out.cont_logits, out.gripper_logits, c_bins, g_cls)
+                with torch.inference_mode():
+                    ref_out = ref_model(**batch)
+                    ref_lp = chunk_log_prob(ref_out.cont_logits, ref_out.gripper_logits, c_bins, g_cls)
 
-            out = policy(**batch)
-            new_lp = chunk_log_prob(out.cont_logits, out.gripper_logits, c_bins, g_cls)
-            with torch.inference_mode():
-                ref_out = ref_model(**batch)
-                ref_lp = chunk_log_prob(ref_out.cont_logits, ref_out.gripper_logits, c_bins, g_cls)
+                log_ratio = (new_lp - old_lps) / n_tok
+                ratio = torch.exp(log_ratio.clamp(-10.0, 10.0))
+                surr1 = ratio * adv_t
+                surr2 = torch.clamp(ratio, 1.0 - args.clip_eps, 1.0 + args.clip_eps) * adv_t
+                kl = ((new_lp - ref_lp) / n_tok).pow(2) * 0.5
+                mb_loss = (-torch.minimum(surr1, surr2) + args.kl_beta * kl).sum() / max(1, total_steps * grad_accum_rounds)
+                mb_loss.backward()
+                total_loss_t += mb_loss.detach()
 
-            log_ratio = (new_lp - old_lps) / n_tok
-            ratio = torch.exp(log_ratio.clamp(-10.0, 10.0))
-            surr1 = ratio * adv_t
-            surr2 = torch.clamp(ratio, 1.0 - args.clip_eps, 1.0 + args.clip_eps) * adv_t
-            kl = ((new_lp - ref_lp) / n_tok).pow(2) * 0.5
-            mb_loss = (-torch.minimum(surr1, surr2) + args.kl_beta * kl).sum() / max(1, total_steps)
-            mb_loss.backward()
-            total_loss_t += mb_loss.detach()
+            accum_active += 1
+            print(
+                f"[round {r}/{args.rounds}] {sname}/task={tid} sr={sr:.2f} mean_r={rew_arr.mean():.3f} loss={float(total_loss_t.item()):.4f} steps={total_steps} accum={accum_active}/{grad_accum_rounds}",
+                flush=True,
+            )
 
-        torch.nn.utils.clip_grad_norm_(trainable_params, 1.0)
-        optimizer.step()
-        print(
-            f"[round {r}/{args.rounds}] {sname}/task={tid} sr={sr:.2f} mean_r={rew_arr.mean():.3f} loss={float(total_loss_t.item()):.4f} steps={total_steps}",
-            flush=True,
-        )
+        if (r % grad_accum_rounds == 0 or r == args.rounds) and accum_active > 0:
+            torch.nn.utils.clip_grad_norm_(trainable_params, 1.0)
+            optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
+            opt_steps += 1
+            print(f"  -> [opt_step {opt_steps}] stepped across {accum_active} accumulated task(s)", flush=True)
+            accum_active = 0
 
         if r % args.save_every == 0 or r == args.rounds:
             ckpt = args.output_dir / f"round-{r}"
