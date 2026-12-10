@@ -82,12 +82,29 @@ def _score_mode(backbone: Any, processor: Any, device: torch.device) -> dict[str
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="General capability regression check for Gemma 4 E2B VLA.")
-    parser.add_argument("--checkpoint_dir", type=Path, required=True)
+    parser.add_argument("--checkpoint_dir", type=Path, default=None)
+    parser.add_argument(
+        "--checkpoint_repo",
+        type=str,
+        default="",
+        help="Optional public HuggingFace model repo ID to auto-download when --checkpoint_dir is omitted.",
+    )
     parser.add_argument("--output_json", type=Path, required=True)
     args = parser.parse_args()
 
+    if args.checkpoint_dir is None:
+        if not args.checkpoint_repo:
+            parser.error("Provide either --checkpoint_dir or --checkpoint_repo.")
+        from huggingface_hub import snapshot_download
+
+        ckpt_path = Path(snapshot_download(args.checkpoint_repo))
+        ckpt_label = args.checkpoint_repo
+    else:
+        ckpt_path = args.checkpoint_dir
+        ckpt_label = str(args.checkpoint_dir)
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    vla = Gemma4ParallelActionModel.from_vla_checkpoint(args.checkpoint_dir, device=device)
+    vla = Gemma4ParallelActionModel.from_vla_checkpoint(ckpt_path, device=device)
     vla.eval()
     processor = AutoProcessor.from_pretrained(vla.model_id)
 
@@ -98,7 +115,7 @@ def main() -> None:
         base_model = _score_mode(vla.backbone, processor, device)
 
     report = {
-        "checkpoint_dir": str(args.checkpoint_dir),
+        "checkpoint_dir": ckpt_label,
         "base_model_id": vla.model_id,
         "base_accuracy": base_model["accuracy"],
         "base_correct": f"{base_model['correct']}/{base_model['total']}",

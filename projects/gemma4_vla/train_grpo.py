@@ -1,10 +1,12 @@
-"""Stage 3 Online GRPO RL for Gemma4ParallelActionModel on LIBERO-Spatial.
+"""Multi-suite Online GRPO RL for Gemma4ParallelActionModel on LIBERO.
 
 Uses:
-  - Low-temperature + top-k local sampling (T=0.35, k=8) for smooth physical rollouts
+  - Low-temperature + top-k local sampling (T=0.20, k=4) for smooth physical rollouts
   - Exact closed-form factorized chunk log-probabilities over 6x256 + binary gripper
-  - Frozen SFT reference KL anchor (beta=0.02) + PPO/GRPO clipped surrogate
-  - Hard-task oversampling (automatically focuses rollouts on lower-success tasks)
+  - Frozen reference KL anchor (beta=0.02-0.025) + PPO/GRPO clipped surrogate
+  - Strict train/eval init-state holdout (`--eval_holdout_trials=10`): GRPO trains ONLY on
+    `init_states[eval_holdout_trials:]` while evaluation scores strictly unseen `init_states[:eval_holdout_trials]`
+  - Optional interleaved 4-suite gradient accumulation (`--interleave_suites --grad_accum_rounds=4`)
 """
 
 from __future__ import annotations
@@ -163,6 +165,12 @@ def main() -> None:
     parser.add_argument("--clip_eps", type=float, default=0.2)
     parser.add_argument("--learning_rate", type=float, default=2e-5)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--eval_holdout_trials",
+        type=int,
+        default=10,
+        help="Leading init_states indices [0..eval_holdout_trials-1] strictly held out for evaluation.",
+    )
     parser.add_argument("--no_gradient_checkpointing", action="store_true")
     parser.add_argument("--save_every", type=int, default=10)
     parser.add_argument("--modal_volume_name", type=str, default="")
@@ -236,6 +244,13 @@ def main() -> None:
     codec.save(args.output_dir / "action_codec.json")
 
     grad_accum_rounds = max(1, args.grad_accum_rounds)
+    holdout = max(0, args.eval_holdout_trials)
+    print(
+        f"[config] suites={suite_names} rounds={args.rounds} interleave={args.interleave_suites} "
+        f"grad_accum_rounds={grad_accum_rounds} eval_holdout_trials={holdout} "
+        f"(trains strictly on init_states[{holdout}:], eval uses [0:{holdout}])",
+        flush=True,
+    )
     accum_active = 0
     opt_steps = 0
     optimizer.zero_grad(set_to_none=True)
@@ -263,8 +278,12 @@ def main() -> None:
         suite = suites[sname]
         task = suite.get_task(tid)
         init_states = load_task_init_states(suite, tid)
-        init_idx = int(np.random.randint(0, len(init_states)))
-        env = make_libero_env(task, resolution=max(256, args.image_size))
+        if holdout >= len(init_states):
+            raise ValueError(
+                f"eval_holdout_trials ({holdout}) must be < len(init_states) ({len(init_states)}) for {sname}/task={tid}"
+            )
+        init_idx = int(np.random.randint(holdout, len(init_states)))
+        env = make_libero_env(task, resolution=max(256, args.image_size), seed=args.seed)
         ep_max_steps = 520 if sname == "libero_10" else 260
 
         policy.eval()

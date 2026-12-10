@@ -1,4 +1,4 @@
-"""Halo 1.3.0 SFT trainer entrypoint for Gemma4ParallelActionModel on LIBERO-Spatial."""
+"""Halo 1.3.0 FSDP2 SFT trainer entrypoint for Gemma4ParallelActionModel across LIBERO suites."""
 
 from __future__ import annotations
 
@@ -159,7 +159,7 @@ def _resolve_resume_path(output_dir: Path, resume_arg: str) -> str | None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train Gemma4ParallelActionModel via Halo on LIBERO-Spatial.")
+    parser = argparse.ArgumentParser(description="Train Gemma4ParallelActionModel via Halo FSDP2 across LIBERO suites.")
     parser.add_argument("--model_id", type=str, default="google/gemma-4-E2B-it")
     parser.add_argument(
         "--libero_dir",

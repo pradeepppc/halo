@@ -1,4 +1,4 @@
-"""1-command closed-loop LIBERO-Spatial MuJoCo evaluator for Gemma4ParallelActionModel."""
+"""1-command closed-loop LIBERO MuJoCo evaluator for both base Gemma 4 E2B and Gemma4ParallelActionModel."""
 
 from __future__ import annotations
 
@@ -7,13 +7,14 @@ from collections import deque
 import json
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any
 
 import numpy as np
 from PIL import Image
 import torch
-from transformers import AutoProcessor
+from transformers import AutoModelForImageTextToText, AutoProcessor
 
 from projects.gemma4_vla.action_codec import CHUNK_HORIZON, ActionCodec
 from projects.gemma4_vla.libero_data import flip_libero_image
@@ -39,7 +40,7 @@ def load_task_init_states(suite: Any, task_id: int) -> np.ndarray:
     return torch.load(init_path, weights_only=False)
 
 
-def make_libero_env(task: Any, resolution: int = 256):
+def make_libero_env(task: Any, resolution: int = 256, seed: int = 0):
     from libero.libero import get_libero_path
     from libero.libero.envs import OffScreenRenderEnv
 
@@ -49,7 +50,7 @@ def make_libero_env(task: Any, resolution: int = 256):
         camera_heights=resolution,
         camera_widths=resolution,
     )
-    env.seed(0)
+    env.seed(seed)
     return env
 
 
@@ -113,6 +114,7 @@ def evaluate_single_trial(
     max_steps: int = 300,
     num_wait_steps: int = 10,
     perturb_init_std: float = 0.0,
+    seed: int = 0,
     save_video_path: Path | None = None,
 ) -> tuple[bool, int, float, int]:
     """Run one closed-loop episode; returns (success, env_steps, total_fwd_sec, fwd_calls)."""
@@ -121,7 +123,7 @@ def evaluate_single_trial(
     obs = env.set_init_state(state)
     if perturb_init_std > 0.0:
         # Physically valid XY perturbation (in meters) on free-body tabletop objects only
-        rng = np.random.default_rng(12345 + int(abs(float(state[0])) * 1e6) % 100000)
+        rng = np.random.default_rng(12345 + seed * 100003 + int(abs(float(state[0])) * 1e6) % 100000)
         sim = getattr(env, "env", env).sim
         for j in range(sim.model.njnt):
             # mjJNT_FREE == 0 (7 qpos: x, y, z, qw, qx, qy, qz)
@@ -198,16 +200,116 @@ def evaluate_single_trial(
     return False, max_steps, total_fwd_sec, fwd_calls
 
 
-def _eval_one_suite(
-    model: Gemma4ParallelActionModel,
+_FLOAT_RE = re.compile(r"[-+]?(?:\d+\.\d+|\.\d+|\d+)")
+
+
+def _parse_base_vlm_action(text: str) -> np.ndarray:
+    """Parse 7-DoF [dx, dy, dz, droll, dpitch, dyaw, gripper] floats from zero-shot VLM text."""
+    nums = [float(x) for x in _FLOAT_RE.findall(text)[:7]]
+    if len(nums) < 7:
+        return np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0], dtype=np.float32)
+    act = np.clip(np.asarray(nums, dtype=np.float32), -1.0, 1.0)
+    act[6] = 1.0 if act[6] >= 0.0 else -1.0
+    return act
+
+
+def evaluate_single_trial_base_vlm(
+    base_model: Any,
     processor: Any,
-    codec: ActionCodec,
+    env: Any,
+    init_state: np.ndarray,
+    instruction: str,
+    image_size: int = 224,
+    replan_steps: int = 8,
+    max_steps: int = 300,
+    num_wait_steps: int = 10,
+    perturb_init_std: float = 0.0,
+    seed: int = 0,
+) -> tuple[bool, int, float, int]:
+    """Zero-shot closed-loop MuJoCo evaluation for an unmodified base VLM (e.g., google/gemma-4-E2B-it)."""
+    env.reset()
+    state = init_state.copy()
+    obs = env.set_init_state(state)
+    if perturb_init_std > 0.0:
+        rng = np.random.default_rng(12345 + seed * 100003 + int(abs(float(state[0])) * 1e6) % 100000)
+        sim = getattr(env, "env", env).sim
+        for j in range(sim.model.njnt):
+            if int(sim.model.jnt_type[j]) == 0:
+                adr = int(sim.model.jnt_qposadr[j])
+                sim.data.qpos[adr : adr + 2] += rng.normal(0.0, perturb_init_std, size=2)
+        sim.forward()
+
+    noop = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0], dtype=np.float32)
+    for _ in range(num_wait_steps):
+        obs, _, _, _ = env.step(noop)
+
+    device = next(base_model.parameters()).device
+    tokenizer = processor.tokenizer if hasattr(processor, "tokenizer") else processor
+    prompt_key = f"base::{instruction}"
+    text = _PROMPT_CACHE.get(prompt_key)
+    if text is None:
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image"},
+                    {"type": "image"},
+                    {
+                        "type": "text",
+                        "text": (
+                            f"Robot task: {instruction}\n"
+                            "Output ONLY 7 comma-separated numbers in [-1, 1] for "
+                            "[dx, dy, dz, droll, dpitch, dyaw, gripper]."
+                        ),
+                    },
+                ],
+            }
+        ]
+        text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        _PROMPT_CACHE[prompt_key] = text
+
+    action = noop.copy()
+    total_fwd_sec = 0.0
+    fwd_calls = 0
+    step_stride = max(1, replan_steps)
+
+    for step in range(max_steps):
+        if step % step_stride == 0:
+            front = Image.fromarray(flip_libero_image(obs["agentview_image"])).resize(
+                (image_size, image_size), Image.BILINEAR
+            )
+            wrist = Image.fromarray(flip_libero_image(obs["robot0_eye_in_hand_image"])).resize(
+                (image_size, image_size), Image.BILINEAR
+            )
+            inputs = processor(text=[text], images=[[front, wrist]], padding=True, return_tensors="pt").to(device)
+            t0 = time.perf_counter()
+            with torch.inference_mode():
+                out_ids = base_model.generate(**inputs, max_new_tokens=32, do_sample=False)
+            if device.type == "cuda":
+                torch.cuda.synchronize()
+            total_fwd_sec += time.perf_counter() - t0
+            fwd_calls += 1
+            gen = tokenizer.decode(out_ids[0, inputs["input_ids"].shape[1] :], skip_special_tokens=True)
+            action = _parse_base_vlm_action(gen)
+
+        obs, _, done, _ = env.step(action)
+        if done or (hasattr(env, "check_success") and env.check_success()):
+            return True, step + 1, total_fwd_sec, fwd_calls
+
+    return False, max_steps, total_fwd_sec, fwd_calls
+
+
+def _eval_one_suite(
+    model: Any,
+    processor: Any,
+    codec: ActionCodec | None,
     suite_name: str,
     args: argparse.Namespace,
     ckpt_label: str,
 ) -> dict[str, Any]:
     from libero.libero import benchmark
 
+    is_base_vlm = codec is None
     max_steps = args.max_steps if args.max_steps > 0 else (520 if suite_name == "libero_10" else 300)
     suite = benchmark.get_benchmark_dict()[suite_name]()
     task_results: dict[str, Any] = {}
@@ -221,31 +323,46 @@ def _eval_one_suite(
     for task_id in range(suite.n_tasks):
         task = suite.get_task(task_id)
         init_states = load_task_init_states(suite, task_id)
-        env = make_libero_env(task, resolution=max(256, args.image_size))
+        env = make_libero_env(task, resolution=max(256, args.image_size), seed=args.seed)
         n_trials = min(args.trials_per_task, len(init_states))
         ok = 0
         trial_steps: list[int] = []
         for trial in range(n_trials):
-            vid_path = (
-                args.save_video_dir / f"{suite_name}_task{task_id}_trial{trial}_fail.mp4"
-                if (args.save_video_dir is not None and trial < 2)
-                else None
-            )
-            success, steps, fwd_s, fwd_n = evaluate_single_trial(
-                model=model,
-                processor=processor,
-                codec=codec,
-                env=env,
-                init_state=init_states[trial],
-                instruction=task.language,
-                image_size=args.image_size,
-                replan_steps=args.replan_steps,
-                decode_mode=args.decode_mode,
-                temporal_ensemble=args.temporal_ensemble,
-                max_steps=max_steps,
-                perturb_init_std=args.perturb_init_std,
-                save_video_path=vid_path,
-            )
+            if is_base_vlm:
+                success, steps, fwd_s, fwd_n = evaluate_single_trial_base_vlm(
+                    base_model=model,
+                    processor=processor,
+                    env=env,
+                    init_state=init_states[trial],
+                    instruction=task.language,
+                    image_size=args.image_size,
+                    replan_steps=max(8, args.replan_steps),
+                    max_steps=max_steps,
+                    perturb_init_std=args.perturb_init_std,
+                    seed=args.seed,
+                )
+            else:
+                vid_path = (
+                    args.save_video_dir / f"{suite_name}_task{task_id}_trial{trial}_fail.mp4"
+                    if (args.save_video_dir is not None and trial < 2)
+                    else None
+                )
+                success, steps, fwd_s, fwd_n = evaluate_single_trial(
+                    model=model,
+                    processor=processor,
+                    codec=codec,
+                    env=env,
+                    init_state=init_states[trial],
+                    instruction=task.language,
+                    image_size=args.image_size,
+                    replan_steps=args.replan_steps,
+                    decode_mode=args.decode_mode,
+                    temporal_ensemble=args.temporal_ensemble,
+                    max_steps=max_steps,
+                    perturb_init_std=args.perturb_init_std,
+                    seed=args.seed,
+                    save_video_path=vid_path,
+                )
             ok += int(success)
             trial_steps.append(steps)
             total_env_steps += steps
@@ -267,16 +384,19 @@ def _eval_one_suite(
     wall_sec = time.perf_counter() - t_wall0
     return {
         "checkpoint_dir": ckpt_label,
+        "model_mode": "base_vlm_zeroshot" if is_base_vlm else "vla_parallel_chunk",
         "suite": suite_name,
-        "decode_mode": args.decode_mode,
-        "replan_steps": args.replan_steps,
-        "temporal_ensemble": args.temporal_ensemble,
+        "seed": args.seed,
+        "decode_mode": "zeroshot_text" if is_base_vlm else args.decode_mode,
+        "replan_steps": max(8, args.replan_steps) if is_base_vlm else args.replan_steps,
+        "temporal_ensemble": False if is_base_vlm else args.temporal_ensemble,
         "perturb_init_std": args.perturb_init_std,
         "overall_success": total_ok,
         "overall_trials": total_trials,
         "overall_rate": round(total_ok / max(1, total_trials), 4),
         "pure_forward_hz": round(
-            (total_fwd_calls * (1 if args.temporal_ensemble else args.replan_steps)) / max(1e-6, total_fwd_sec),
+            (total_fwd_calls * (1 if (args.temporal_ensemble and not is_base_vlm) else args.replan_steps))
+            / max(1e-6, total_fwd_sec),
             2,
         ),
         "end_to_end_hz": round(total_env_steps / max(1e-6, wall_sec), 2),
@@ -286,13 +406,13 @@ def _eval_one_suite(
 
 def main() -> None:
     os.environ.setdefault("MUJOCO_GL", "egl")
-    parser = argparse.ArgumentParser(description="Closed-loop LIBERO evaluator for Gemma 4 VLA.")
+    parser = argparse.ArgumentParser(description="Closed-loop LIBERO evaluator for Gemma 4 E2B base or VLA.")
     parser.add_argument("--checkpoint_dir", type=Path, default=None)
     parser.add_argument(
         "--checkpoint_repo",
         type=str,
         default="",
-        help="Optional public HuggingFace model repo ID to auto-download when --checkpoint_dir is omitted.",
+        help="Public HuggingFace repo ID: VLA checkpoint (with action_codec.json) or base VLM (e.g. google/gemma-4-E2B-it).",
     )
     parser.add_argument(
         "--suite",
@@ -307,9 +427,13 @@ def main() -> None:
     parser.add_argument("--temporal_ensemble", action="store_true")
     parser.add_argument("--max_steps", type=int, default=0, help="0 uses suite default (300, or 520 for libero_10).")
     parser.add_argument("--perturb_init_std", type=float, default=0.0)
+    parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--save_video_dir", type=Path, default=None)
     parser.add_argument("--output_json", type=Path, default=None)
     args = parser.parse_args()
+
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
 
     if args.checkpoint_dir is None:
         if not args.checkpoint_repo:
@@ -323,10 +447,18 @@ def main() -> None:
         ckpt_label = str(args.checkpoint_dir)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    codec = ActionCodec.load(ckpt_path / "action_codec.json")
-    model = Gemma4ParallelActionModel.from_vla_checkpoint(ckpt_path, device=device)
-    model.eval()
-    processor = AutoProcessor.from_pretrained(model.model_id)
+    codec_file = ckpt_path / "action_codec.json"
+    if codec_file.exists():
+        codec: ActionCodec | None = ActionCodec.load(codec_file)
+        model: Any = Gemma4ParallelActionModel.from_vla_checkpoint(ckpt_path, device=device)
+        model.eval()
+        processor = AutoProcessor.from_pretrained(model.model_id)
+    else:
+        print(f"[eval_libero] No action_codec.json in {ckpt_label}; running base VLM zero-shot evaluation.", flush=True)
+        codec = None
+        model = AutoModelForImageTextToText.from_pretrained(str(ckpt_path), torch_dtype=torch.bfloat16).to(device)
+        model.eval()
+        processor = AutoProcessor.from_pretrained(str(ckpt_path))
 
     if args.suite == "all":
         suite_names = ["libero_spatial", "libero_object", "libero_goal", "libero_10"]
@@ -338,7 +470,9 @@ def main() -> None:
         total_trials = sum(r["overall_trials"] for r in suite_reports.values())
         report: dict[str, Any] = {
             "checkpoint": ckpt_label,
-            "temporal_ensemble": args.temporal_ensemble,
+            "model_mode": "base_vlm_zeroshot" if codec is None else "vla_parallel_chunk",
+            "seed": args.seed,
+            "temporal_ensemble": False if codec is None else args.temporal_ensemble,
             "perturb_init_std": args.perturb_init_std,
             "total_success": total_ok,
             "total_trials": total_trials,

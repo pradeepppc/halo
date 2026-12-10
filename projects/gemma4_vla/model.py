@@ -1,13 +1,13 @@
-"""PyTorch Gemma4ParallelActionModel for Halo 1.3.0 SFT & GRPO on LIBERO-Spatial.
+"""PyTorch Gemma4ParallelActionModel for Halo 1.3.0 FSDP2 SFT & Online GRPO across LIBERO suites.
 
-Architecture upgrades over baseline Gemma4ParallelActionModel:
-  1. Top-N vision encoder layers adapted with LoRA (default top 6 of 27) alongside the 35 LLM layers
-     and vision-to-LLM multimodal projector (`mm_input_projection`), keeping base weights frozen in bf16.
+Architecture:
+  1. Frozen bf16 Gemma 4 E2B backbone and SigLIP vision tower (`unfreeze_vision_top_layers=0` default)
+     with LoRA adapters (`lora_r=32`) on text attention/MLP projections and multimodal projector.
   2. Bidirectional attention among the 56 learned action-query tokens (H=8 x 7 DoF) while keeping
-     causal/prefix attention to image + instruction + proprioception tokens.
+     causal/prefix attention to dual-camera image + instruction + 8-D proprioception tokens.
   3. 6 separate per-DoF 256-bin heads (dx, dy, dz, droll, dpitch, dyaw) trained with Gaussian
-     soft-label CE (sigma=1.5) + expected-value L1, PLUS a dedicated binary 2-class head for gripper.
-  4. Compact ~135 MB checkpoint format (LoRA adapters + action head/query/proprio state dict).
+     soft-label CE (sigma=1.0) + expected-value L1 (weight=15.0), plus a dedicated binary gripper head.
+  4. Compact ~203 MB checkpoint format at lora_r=32 (185 MB LoRA adapter + 18 MB action heads/queries/proprio).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import contextlib
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -165,8 +166,9 @@ class Gemma4ParallelActionModel(nn.Module):
         if getattr(cfg, "vision_config", None) is not None:
             cfg.vision_config._attn_implementation = "sdpa"
 
-        # Enable Halo's verified Gemma 4 fused kernels (native F.rms_norm + Triton GeGLU; 100% LoRA-safe)
-        try:
+        # Enable Halo's verified Gemma 4 fused kernels (native F.rms_norm + Triton GeGLU; 100% LoRA-safe).
+        # Fail loud on CUDA unless HALO_ALLOW_NO_LIGER=1 is explicitly set.
+        if torch.cuda.is_available() and os.environ.get("HALO_ALLOW_NO_LIGER", "0") != "1":
             from halo.model_loading.liger.dispatch import apply_liger_kernel
 
             applied = apply_liger_kernel(
@@ -178,10 +180,9 @@ class Gemma4ParallelActionModel(nn.Module):
                     "fused_linear_cross_entropy": False,
                 },
             )
-            if applied:
-                print(f"Applied Halo Liger kernels for Gemma 4: {applied}", flush=True)
-        except Exception as exc:
-            print(f"[warn] Skipping Halo Liger kernels: {exc}", flush=True)
+            if not applied:
+                raise RuntimeError("Halo Gemma 4 Liger kernels did not apply on CUDA.")
+            print(f"Applied Halo Liger kernels for Gemma 4: {applied}", flush=True)
 
         base = AutoModelForImageTextToText.from_pretrained(
             model_id,
@@ -453,7 +454,7 @@ class Gemma4ParallelActionModel(nn.Module):
         is_rank0: bool = True,
         extra_out_dirs: list[Path] | None = None,
     ) -> None:
-        """Save compact ~116 MB checkpoint (LoRA adapter + action heads/queries/proprio).
+        """Save compact adapter + action heads checkpoint (LoRA adapter + action heads/queries/proprio).
 
         FSDP2-safe: ALL ranks must call this together so DTensor `full_tensor()` collectives
         complete without deadlocking; only rank 0 writes files (staged on local NVMe first).
