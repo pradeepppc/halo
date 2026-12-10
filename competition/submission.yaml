@@ -118,7 +118,7 @@ finetune:
 # 6. Best-use tracks                                                               (anything in partner_tracks)
 # ------------------------------------------------------------------------------------------------------------
 partner:
-  used: "Modal (primary compute platform: 4x B200 Halo 1.3.0 FSDP2 unified 40-task SFT at 131-137 samples/s, 1x B200 mini-batched multi-suite Online GRPO RL and interleaved 4-suite gradient-accumulated GRPO polish, plus 4-way and 5-way parallel serverless B200 MuJoCo evaluation across 400 clean and 200 perturbed closed-loop trials and general VLM checks; ~$143 Modal spend) and HuggingFace Jobs (earlier single-suite LIBERO-Spatial 4x H200 SFT v2 and 1x H200 Online GRPO ablations; ~$144 HF Jobs spend)"
+  used: "Modal (primary compute platform, ~23 B200 GPU-hours total: 4x B200 Halo 1.3.0 FSDP2 unified 40-task SFT for 3h 13m = 12.9 GPU-h at 131-137 samples/s; 1x B200 multi-suite Online GRPO RL and interleaved 4-suite gradient-accumulated GRPO polish across 120 rounds = 3.3 GPU-h; plus 4-way and 5-way parallel serverless B200 MuJoCo evaluations across 1,400 closed-loop trials and general VLM checks = ~6.8 GPU-h) and HuggingFace Jobs (earlier single-suite LIBERO-Spatial 4x H200 SFT v2 and 1x H200 Online GRPO ablations)"
   url: "https://huggingface.co/spaces/pradeeppallikila/gemma4-e2b-libero-4suite-vla"
   video: ""
 
