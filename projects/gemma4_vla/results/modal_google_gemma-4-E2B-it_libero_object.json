@@ -1,0 +1,117 @@
+{
+  "checkpoint_dir": "google/gemma-4-E2B-it",
+  "model_mode": "base_vlm_zeroshot",
+  "suite": "libero_object",
+  "seed": 0,
+  "decode_mode": "zeroshot_text",
+  "replan_steps": 8,
+  "temporal_ensemble": false,
+  "perturb_init_std": 0.0,
+  "overall_success": 0,
+  "overall_trials": 20,
+  "overall_rate": 0.0,
+  "pure_forward_hz": 9.8,
+  "end_to_end_hz": 7.82,
+  "tasks": {
+    "task_0": {
+      "language": "pick up the alphabet soup and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    },
+    "task_1": {
+      "language": "pick up the cream cheese and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    },
+    "task_2": {
+      "language": "pick up the salad dressing and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    },
+    "task_3": {
+      "language": "pick up the bbq sauce and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    },
+    "task_4": {
+      "language": "pick up the ketchup and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    },
+    "task_5": {
+      "language": "pick up the tomato sauce and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    },
+    "task_6": {
+      "language": "pick up the butter and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    },
+    "task_7": {
+      "language": "pick up the milk and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    },
+    "task_8": {
+      "language": "pick up the chocolate pudding and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    },
+    "task_9": {
+      "language": "pick up the orange juice and place it in the basket",
+      "success": 0,
+      "trials": 2,
+      "rate": 0.0,
+      "steps": [
+        300,
+        300
+      ]
+    }
+  }
+}
