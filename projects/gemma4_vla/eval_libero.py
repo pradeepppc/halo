@@ -198,37 +198,18 @@ def evaluate_single_trial(
     return False, max_steps, total_fwd_sec, fwd_calls
 
 
-def main() -> None:
-    os.environ.setdefault("MUJOCO_GL", "egl")
-    parser = argparse.ArgumentParser(description="Closed-loop LIBERO evaluator for Gemma 4 VLA.")
-    parser.add_argument("--checkpoint_dir", type=Path, required=True)
-    parser.add_argument(
-        "--suite",
-        type=str,
-        default="libero_spatial",
-        choices=["libero_spatial", "libero_object", "libero_goal", "libero_10", "libero_90"],
-    )
-    parser.add_argument("--trials_per_task", type=int, default=10)
-    parser.add_argument("--image_size", type=int, default=224)
-    parser.add_argument("--replan_steps", type=int, default=2)
-    parser.add_argument("--decode_mode", type=str, default="local_exp", choices=["local_exp", "expected", "argmax"])
-    parser.add_argument("--temporal_ensemble", action="store_true")
-    parser.add_argument("--max_steps", type=int, default=0, help="0 uses suite default (300, or 520 for libero_10).")
-    parser.add_argument("--perturb_init_std", type=float, default=0.0)
-    parser.add_argument("--save_video_dir", type=Path, default=None)
-    parser.add_argument("--output_json", type=Path, default=None)
-    args = parser.parse_args()
-    max_steps = args.max_steps if args.max_steps > 0 else (520 if args.suite == "libero_10" else 300)
-
+def _eval_one_suite(
+    model: Gemma4ParallelActionModel,
+    processor: Any,
+    codec: ActionCodec,
+    suite_name: str,
+    args: argparse.Namespace,
+    ckpt_label: str,
+) -> dict[str, Any]:
     from libero.libero import benchmark
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    codec = ActionCodec.load(args.checkpoint_dir / "action_codec.json")
-    model = Gemma4ParallelActionModel.from_vla_checkpoint(args.checkpoint_dir, device=device)
-    model.eval()
-    processor = AutoProcessor.from_pretrained(model.model_id)
-
-    suite = benchmark.get_benchmark_dict()[args.suite]()
+    max_steps = args.max_steps if args.max_steps > 0 else (520 if suite_name == "libero_10" else 300)
+    suite = benchmark.get_benchmark_dict()[suite_name]()
     task_results: dict[str, Any] = {}
     total_ok = 0
     total_trials = 0
@@ -246,7 +227,7 @@ def main() -> None:
         trial_steps: list[int] = []
         for trial in range(n_trials):
             vid_path = (
-                args.save_video_dir / f"{args.suite}_task{task_id}_trial{trial}_fail.mp4"
+                args.save_video_dir / f"{suite_name}_task{task_id}_trial{trial}_fail.mp4"
                 if (args.save_video_dir is not None and trial < 2)
                 else None
             )
@@ -281,12 +262,12 @@ def main() -> None:
             "rate": round(ok / max(1, n_trials), 4),
             "steps": trial_steps,
         }
-        print(f"Task {task_id} ({task.language}): {ok}/{n_trials} steps={trial_steps}", flush=True)
+        print(f"[{suite_name}] Task {task_id} ({task.language}): {ok}/{n_trials} steps={trial_steps}", flush=True)
 
     wall_sec = time.perf_counter() - t_wall0
-    report = {
-        "checkpoint_dir": str(args.checkpoint_dir),
-        "suite": args.suite,
+    return {
+        "checkpoint_dir": ckpt_label,
+        "suite": suite_name,
         "decode_mode": args.decode_mode,
         "replan_steps": args.replan_steps,
         "temporal_ensemble": args.temporal_ensemble,
@@ -301,6 +282,72 @@ def main() -> None:
         "end_to_end_hz": round(total_env_steps / max(1e-6, wall_sec), 2),
         "tasks": task_results,
     }
+
+
+def main() -> None:
+    os.environ.setdefault("MUJOCO_GL", "egl")
+    parser = argparse.ArgumentParser(description="Closed-loop LIBERO evaluator for Gemma 4 VLA.")
+    parser.add_argument("--checkpoint_dir", type=Path, default=None)
+    parser.add_argument(
+        "--checkpoint_repo",
+        type=str,
+        default="",
+        help="Optional public HuggingFace model repo ID to auto-download when --checkpoint_dir is omitted.",
+    )
+    parser.add_argument(
+        "--suite",
+        type=str,
+        default="libero_spatial",
+        choices=["libero_spatial", "libero_object", "libero_goal", "libero_10", "libero_90", "all"],
+    )
+    parser.add_argument("--trials_per_task", type=int, default=10)
+    parser.add_argument("--image_size", type=int, default=224)
+    parser.add_argument("--replan_steps", type=int, default=2)
+    parser.add_argument("--decode_mode", type=str, default="local_exp", choices=["local_exp", "expected", "argmax"])
+    parser.add_argument("--temporal_ensemble", action="store_true")
+    parser.add_argument("--max_steps", type=int, default=0, help="0 uses suite default (300, or 520 for libero_10).")
+    parser.add_argument("--perturb_init_std", type=float, default=0.0)
+    parser.add_argument("--save_video_dir", type=Path, default=None)
+    parser.add_argument("--output_json", type=Path, default=None)
+    args = parser.parse_args()
+
+    if args.checkpoint_dir is None:
+        if not args.checkpoint_repo:
+            parser.error("Provide either --checkpoint_dir or --checkpoint_repo.")
+        from huggingface_hub import snapshot_download
+
+        ckpt_path = Path(snapshot_download(args.checkpoint_repo))
+        ckpt_label = args.checkpoint_repo
+    else:
+        ckpt_path = args.checkpoint_dir
+        ckpt_label = str(args.checkpoint_dir)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    codec = ActionCodec.load(ckpt_path / "action_codec.json")
+    model = Gemma4ParallelActionModel.from_vla_checkpoint(ckpt_path, device=device)
+    model.eval()
+    processor = AutoProcessor.from_pretrained(model.model_id)
+
+    if args.suite == "all":
+        suite_names = ["libero_spatial", "libero_object", "libero_goal", "libero_10"]
+        suite_reports = {
+            s: _eval_one_suite(model, processor, codec, s, args, ckpt_label)
+            for s in suite_names
+        }
+        total_ok = sum(r["overall_success"] for r in suite_reports.values())
+        total_trials = sum(r["overall_trials"] for r in suite_reports.values())
+        report: dict[str, Any] = {
+            "checkpoint": ckpt_label,
+            "temporal_ensemble": args.temporal_ensemble,
+            "perturb_init_std": args.perturb_init_std,
+            "total_success": total_ok,
+            "total_trials": total_trials,
+            "overall_avg_rate": round(sum(r["overall_rate"] for r in suite_reports.values()) / len(suite_reports), 4),
+            "suites": suite_reports,
+        }
+    else:
+        report = _eval_one_suite(model, processor, codec, args.suite, args, ckpt_label)
+
     print(json.dumps(report, indent=2), flush=True)
     if args.output_json:
         args.output_json.parent.mkdir(parents=True, exist_ok=True)

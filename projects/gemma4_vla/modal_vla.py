@@ -198,7 +198,8 @@ def eval_libero(
     shutil.copytree(f"/mnt/halo/checkpoints/{ckpt_name}", stage_ckpt)
 
     safe_ckpt = ckpt_name.replace("/", "_")
-    out_file = output_name or f"modal_{safe_ckpt}_{suite}.json"
+    perturb_suffix = f"_perturb{perturb_init_std}" if perturb_init_std > 0 else ""
+    out_file = output_name or f"modal_{safe_ckpt}_{suite}{perturb_suffix}.json"
     out_path = Path(f"/mnt/halo/evals/{out_file}")
     cmd = [
         "python",
@@ -222,6 +223,42 @@ def eval_libero(
     return json.loads(out_path.read_text(encoding="utf-8"))
 
 
+@app.function(
+    image=vla_image,
+    gpu="B200",
+    cpu=4.0,
+    memory=32768,
+    volumes={"/mnt/halo": VOLUME},
+    secrets=[modal.Secret.from_name("huggingface-secret")],
+    timeout=30 * 60,
+)
+def check_general_vlm(
+    ckpt_name: str = "gemma4-e2b-vla-4suite-grpo-polish/final",
+    output_name: str = "",
+) -> dict[str, Any]:
+    """Run 20-prompt general VLM capability regression check (LoRA-active vs disable_adapter base)."""
+    _ensure_dirs()
+    VOLUME.reload()
+    stage_ckpt = Path("/tmp/vlm_check_ckpt")
+    if stage_ckpt.exists():
+        shutil.rmtree(stage_ckpt)
+    shutil.copytree(f"/mnt/halo/checkpoints/{ckpt_name}", stage_ckpt)
+
+    safe_ckpt = ckpt_name.replace("/", "_")
+    out_file = output_name or f"modal_{safe_ckpt}_general_vlm.json"
+    out_path = Path(f"/mnt/halo/evals/{out_file}")
+    cmd = [
+        "python",
+        "-m",
+        "projects.gemma4_vla.check_general_vlm",
+        f"--checkpoint_dir={stage_ckpt}",
+        f"--output_json={out_path}",
+    ]
+    subprocess.run(cmd, cwd="/workspace", check=True)
+    VOLUME.commit()
+    return json.loads(out_path.read_text(encoding="utf-8"))
+
+
 @app.local_entrypoint()
 def eval_all_4_suites(
     ckpt_name: str = "gemma4-e2b-vla-4suite-r32/final",
@@ -230,8 +267,9 @@ def eval_all_4_suites(
     temporal_ensemble: bool = True,
     perturb_init_std: float = 0.0,
     save_videos: bool = True,
+    with_vlm_check: bool = False,
 ) -> None:
-    """Fan out 4 parallel Modal B200 containers simultaneously across all 4 LIBERO suites (400 trials)."""
+    """Fan out 4 parallel Modal B200 containers simultaneously across all 4 LIBERO suites (plus optional VLM check)."""
     suites = ["libero_spatial", "libero_object", "libero_goal", "libero_10"]
     handles = [
         eval_libero.spawn(
@@ -245,14 +283,23 @@ def eval_all_4_suites(
         )
         for s in suites
     ]
+    vlm_handle = check_general_vlm.spawn(ckpt_name=ckpt_name) if with_vlm_check else None
     reports = [h.get() for h in handles]
-    summary = {
+    summary: dict[str, Any] = {
         "ckpt_name": ckpt_name,
         "temporal_ensemble": temporal_ensemble,
         "perturb_init_std": perturb_init_std,
         "suites": {r["suite"]: {"success": r["overall_success"], "trials": r["overall_trials"], "rate": r["overall_rate"]} for r in reports},
         "avg_rate": round(sum(r["overall_rate"] for r in reports) / len(reports), 4),
     }
+    if vlm_handle is not None:
+        vlm_res = vlm_handle.get()
+        summary["general_vlm"] = {
+            "base_correct": vlm_res["base_correct"],
+            "base_accuracy": vlm_res["base_accuracy"],
+            "lora_active_correct": vlm_res["lora_active_correct"],
+            "lora_active_accuracy": vlm_res["lora_active_accuracy"],
+        }
     print(json.dumps(summary, indent=2))
 
 
