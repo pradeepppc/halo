@@ -45,7 +45,7 @@ base_commit: "37fee13fca39a47b7ee4d3b357ec468f66b514ff"
 # 2. How we run it                                                                              (every track)
 # ------------------------------------------------------------------------------------------------------------
 run:
-  command: "python -m projects.gemma4_vla.eval_libero --checkpoint_dir=/tmp/eval_ckpt --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"       # ONE command that reproduces your result
+  command: "python -m projects.gemma4_vla.eval_libero --checkpoint_repo=pradeeppallikila/gemma4-e2b-libero-4suite-vla --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"       # ONE command that reproduces your result
   config: "projects/gemma4_vla/train_sft.py"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "B200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -104,13 +104,13 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # Public HuggingFace repo to be populated when publishing final submission
+  checkpoint: "https://huggingface.co/pradeeppallikila/gemma4-e2b-libero-4suite-vla"
   recipe: "projects/gemma4_vla/train_sft.py"
   command: "torchrun --nproc_per_node=4 -m projects.gemma4_vla.train_sft --model_id=google/gemma-4-E2B-it --libero_dir=/tmp/libero_nvme/libero_spatial,/tmp/libero_nvme/libero_object,/tmp/libero_nvme/libero_goal,/tmp/libero_nvme/libero_10 --output_dir=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-r32 --image_size=224 --lora_r=32 --unfreeze_vision_top_layers=0 --ce_sigma=1.0 --l1_weight=15.0 --random_crop --no_gradient_checkpointing --batch_size=32 --grad_accum=1 --learning_rate=2.5e-4 --warmup_steps=100 --num_epochs=5.0 --eval_steps=1000 --seed=42 && python -m projects.gemma4_vla.train_grpo --sft_checkpoint=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-r32/final --output_dir=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-grpo --suites=libero_spatial,libero_object,libero_goal,libero_10 --rounds=40 --group_size=6 --update_batch_size=32 --replan_steps=2 --temperature=0.20 --top_k=4 --kl_beta=0.02 --no_gradient_checkpointing && python -m projects.gemma4_vla.train_grpo --sft_checkpoint=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-grpo/round-40 --output_dir=/mnt/halo/checkpoints/gemma4-e2b-vla-4suite-grpo-polish --suites=libero_spatial,libero_object,libero_goal,libero_10 --rounds=40 --group_size=6 --update_batch_size=32 --grad_accum_rounds=4 --interleave_suites --learning_rate=2e-5 --replan_steps=2 --temperature=0.20 --top_k=4 --kl_beta=0.025 --seed=101 --no_gradient_checkpointing"
   dataset: "https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets"
   dataset_code: "projects/gemma4_vla/libero_data.py"
   generated_with: []
-  eval_command: "python -m projects.gemma4_vla.eval_libero --checkpoint_dir=/tmp/eval_ckpt --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"
+  eval_command: "python -m projects.gemma4_vla.eval_libero --checkpoint_repo=pradeeppallikila/gemma4-e2b-libero-4suite-vla --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble"
   eval_data: "https://github.com/Lifelong-Robot-Learning/LIBERO"
   post: ""
 
@@ -119,7 +119,7 @@ finetune:
 # ------------------------------------------------------------------------------------------------------------
 partner:
   used: "Modal (primary compute platform: 4x B200 Halo 1.3.0 FSDP2 unified 40-task SFT at 131-137 samples/s, 1x B200 mini-batched multi-suite Online GRPO RL and interleaved 4-suite gradient-accumulated GRPO polish, plus 4-way and 5-way parallel serverless B200 MuJoCo evaluation across 400 clean and 200 perturbed closed-loop trials and general VLM checks; ~$143 Modal spend) and HuggingFace Jobs (earlier single-suite LIBERO-Spatial 4x H200 SFT v2 and 1x H200 Online GRPO ablations; ~$144 HF Jobs spend)"
-  url: ""
+  url: "https://huggingface.co/spaces/pradeeppallikila/gemma4-e2b-libero-4suite-vla"
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -132,7 +132,7 @@ builds_on:
   - "https://github.com/Lifelong-Robot-Learning/LIBERO"
   - "https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets"
   - "https://github.com/whitecircle/halo"
-writeup: ""
+writeup: "https://huggingface.co/spaces/pradeeppallikila/gemma4-e2b-libero-4suite-vla"
 artifacts:
   - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_spatial.json"
   - "projects/gemma4_vla/results/modal_gemma4-e2b-vla-4suite-grpo-polish_final_libero_object.json"
@@ -154,6 +154,6 @@ artifacts:
   - "projects/gemma4_vla/results/gemma4_vla_grpo_r20_te_official_100.json"
 agents:
   - {name: "Antigravity", model: "Gemini"}
-notes: "Checkpoint (116 MB LoRA + action heads) and 80 dual-cam side-by-side rollout videos covering all 40 tasks across all 4 LIBERO suites are currently staged privately on Modal Volume halo-runs (checkpoints/gemma4-e2b-vla-4suite-grpo-polish/final) and will be published to a public HuggingFace model repo with the public writeup and X post before final submission. Average pure-forward throughput is 23.97 Hz (~41.7 ms per 8-step action chunk) on 1x Modal B200. Halo FSDP2 SFT runs at 131.5-137 samples/s (1.00 s/step at global batch size 128) on Modal 4x B200 using Halo Gemma 4 Liger kernels, fused fp32 AdamW, and frozen SigLIP vision."
+notes: "Public 203 MB checkpoint (185 MB rank-32 LoRA + 18 MB action heads) is hosted at https://huggingface.co/pradeeppallikila/gemma4-e2b-libero-4suite-vla and interactive writeup with 12 dual-cam side-by-side rollout videos across all four LIBERO suites is live at https://huggingface.co/spaces/pradeeppallikila/gemma4-e2b-libero-4suite-vla. Average pure-forward throughput is 23.97 Hz (~41.7 ms per 8-step action chunk) on 1x Modal B200. Halo FSDP2 SFT runs at 131.5-137 samples/s (1.00 s/step at global batch size 128) on Modal 4x B200 using Halo Gemma 4 Liger kernels, fused fp32 AdamW, and frozen SigLIP vision."
 limitations: "Starts from raw google/gemma-4-E2B-it with zero robotics pretraining, so it still trails frontier robotics-pretrained policies such as OpenVLA-OFT and pi0 (94 to 98% across LIBERO suites after 970k to 10,000+ hours of robot pretraining), though it exceeds OpenVLA-7B (76.5% reported 4-suite average) at 84.5%. Under unseen 1.5 cm XY tabletop object perturbations, 4-suite success drops from 84.5% to 76.0% (152/200, all 40 tasks still solving). Keeping the unified 4-suite rank-32 robotics LoRA active lowers 20-prompt general VLM QA accuracy from 90.0% to 15.0%, whereas calling disable_adapter() restores exact 90.0% base behavior with zero extra memory. Evaluated in headless MuJoCo simulation rather than on physical Franka hardware."
 extra: {model: "google/gemma-4-E2B-it"}

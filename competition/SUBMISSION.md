@@ -18,7 +18,7 @@ We train one unified checkpoint across all four official LIBERO suites: Spatial,
 
 ## Result
 
-One unified 116 MB checkpoint lifts closed-loop LIBERO 4-suite success from 0.0% for base `google/gemma-4-E2B-it` to 84.5% across 400 official trials, solving 338 of 400 trials with every task at 50% or higher and all 20 Object and Goal tasks at 80% or higher. We measured on Modal B200 GPUs in `bf16` using dual 224x224 `agentview` and `eye_in_hand` cameras, 8-D proprioception, and `local_exp` decoding with temporal ensembling at `k=0.05`. Each task ran 10 trials at `max_steps=300`, or 520 on `libero_10`, with training seed 42 and 23.97 Hz average pure-forward throughput.
+One unified 203 MB checkpoint lifts closed-loop LIBERO 4-suite success from 0.0% for base `google/gemma-4-E2B-it` to 84.5% across 400 official trials, solving 338 of 400 trials with every task at 50% or higher and all 20 Object and Goal tasks at 80% or higher. We measured on Modal B200 GPUs in `bf16` using dual 224x224 `agentview` and `eye_in_hand` cameras, 8-D proprioception, and `local_exp` decoding with temporal ensembling at `k=0.05`. Each task ran 10 trials at `max_steps=300`, or 520 on `libero_10`, with training seed 42 and 23.97 Hz average pure-forward throughput.
 
 | Measured point | Baseline | Value |
 |---|---:|---:|
@@ -40,7 +40,7 @@ One unified 116 MB checkpoint lifts closed-loop LIBERO 4-suite success from 0.0%
 ## How to reproduce
 
 ```bash
-python -m projects.gemma4_vla.eval_libero --checkpoint_dir=/tmp/eval_ckpt --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble
+python -m projects.gemma4_vla.eval_libero --checkpoint_repo=pradeeppallikila/gemma4-e2b-libero-4suite-vla --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble
 ```
 
 The command requires 1 B200 GPU and runs sequentially in about 85 minutes for all 400 closed-loop trials, or about 41 minutes across four parallel Modal B200 containers via `projects/gemma4_vla/modal_vla.py`.
