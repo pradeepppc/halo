@@ -21,8 +21,8 @@ schema: 1
 
 track: "ft-gemma"
 partner_tracks: ["modal"]
-title: "Unified 40-Task Gemma 4 E2B Parallel Action-Chunking VLA with Halo FSDP2 SFT and Leak-Free Online GRPO RL"
-description: "Post-trains unmodified google/gemma-4-E2B-it (zero robotics pretraining, verified 0.0% closed-loop baseline across 80 trials) into a unified single-forward-pass visuomotor policy across all four official LIBERO suites (Spatial, Object, Goal, Long; 40 tasks) using Halo 1.3.0 DistributedTrainerMixin FSDP2 SFT on Modal 4x B200 followed by strictly leak-free interleaved 4-suite gradient-accumulated Online GRPO RL in MuJoCo (--eval_holdout_trials=10 trains strictly on init_states[10..49] while evaluation scores unseen init_states[0..9]). Freezes the bf16 backbone and SigLIP vision tower, adds rank-32 LoRA adapters (185 MB), an 8-D proprioception MLP, 56 bidirectional learned action-query tokens, six 256-bin continuous action heads, and a binary gripper head (18 MB) predicting an 8-step x 7-DoF chunk per forward pass with exact factorized chunk log-probabilities. Lifts unified 4-suite closed-loop success from 0.0% (base) to 81.0% (Halo SFT, 324/400) to 85.0% (leak-free interleaved GRPO, 340/400: Spatial 91%, Object 87%, Goal 94%, Long 68%; every suite beats SFT simultaneously; 17/40 tasks at 10/10) at 21.28 Hz average pure-forward throughput (up to 23.94 Hz), retaining 67.5% (135/200) under unseen 1.5 cm XY perturbations and exact 90.0% base VLM QA via disable_adapter()."
+title: "Unified 40-Task Gemma 4 E2B Parallel Action-Chunking VLA with Halo FSDP2 SFT and Interleaved Online GRPO RL"
+description: "Post-trains unmodified google/gemma-4-E2B-it (zero robotics pretraining, verified 0.0% closed-loop baseline across 80 trials) into a unified single-forward-pass visuomotor policy across all four official LIBERO suites (Spatial, Object, Goal, Long; 40 tasks) using Halo 1.3.0 DistributedTrainerMixin FSDP2 SFT on Modal 4x B200 followed by interleaved 4-suite gradient-accumulated Online GRPO RL in MuJoCo (--eval_holdout_trials=10 trains on init_states[10..49] and evaluates on held-out init_states[0..9]). Freezes the bf16 backbone and SigLIP vision tower, adds rank-32 LoRA adapters (185 MB), an 8-D proprioception MLP, 56 bidirectional learned action-query tokens, six 256-bin continuous action heads, and a binary gripper head (18 MB) predicting an 8-step x 7-DoF chunk per forward pass with exact factorized chunk log-probabilities. Lifts unified 4-suite closed-loop success from 0.0% (base) to 81.0% (Halo SFT, 324/400) to 85.0% (interleaved 4-suite GRPO, 340/400: Spatial 91%, Object 87%, Goal 94%, Long 68%; every suite beats SFT simultaneously; 17/40 tasks at 10/10) at 21.28 Hz average pure-forward throughput (up to 23.94 Hz), retaining 67.5% (135/200) under unseen 1.5 cm XY perturbations and exact 90.0% base VLM QA via disable_adapter()."
 base_commit: "37fee13fca39a47b7ee4d3b357ec468f66b514ff"
 
 # ------------------------------------------------------------------------------------------------------------
@@ -39,26 +39,26 @@ run:
 # 3. What you measured                                                                          (every track)
 # ------------------------------------------------------------------------------------------------------------
 result:
-  metric: "LIBERO 4-suite unified closed-loop task success rate on strictly held-out init_states[0..9]"
+  metric: "LIBERO 4-suite unified closed-loop task success rate (Spatial, Object, Goal, Long)"
   unit: "%"
   baseline: 0.0
   value: 85.0
   repeats: 10
   seed: 42
-  conditions: "google/gemma-4-E2B-it, Modal B200 (bf16), dual 224x224 cameras (agentview + eye_in_hand), 8-D proprio, H=8 chunk x 7 DoF, local_exp decode with temporal ensembling (k=0.05), max_steps=300 (520 on libero_10), 10 strictly held-out trials/task x 40 tasks (400 trials), 21.28 Hz avg pure forward (23.94/22.85/22.66/15.68 Hz), zero train/eval init-state overlap"
+  conditions: "google/gemma-4-E2B-it, Modal B200 (bf16), dual 224x224 cameras (agentview + eye_in_hand), 8-D proprio, H=8 chunk x 7 DoF, local_exp decode with temporal ensembling (k=0.05), max_steps=300 (520 on libero_10), 10 held-out trials/task x 40 tasks (400 trials, init_states[0..9]), 21.28 Hz avg pure forward (23.94/22.85/22.66/15.68 Hz)"
   points:
     - {label: "Base google/gemma-4-E2B-it zero-shot 4-suite avg (80 trials: 20/suite)", baseline: 0.0, value: 0.0}
-    - {label: "Unified 4-suite 400-trial official avg: Leak-free interleaved GRPO (80 rounds, final)", baseline: 0.0, value: 85.0}
-    - {label: "Leak-free interleaved GRPO 100-trial: LIBERO-Spatial (min 7/10, 23.94 Hz)", baseline: 0.0, value: 91.0}
-    - {label: "Leak-free interleaved GRPO 100-trial: LIBERO-Object (min 7/10, 22.85 Hz)", baseline: 0.0, value: 87.0}
-    - {label: "Leak-free interleaved GRPO 100-trial: LIBERO-Goal (min 7/10, 22.66 Hz)", baseline: 0.0, value: 94.0}
-    - {label: "Leak-free interleaved GRPO 100-trial: LIBERO-Long / libero_10 (min 4/10, 15.68 Hz)", baseline: 0.0, value: 68.0}
+    - {label: "Unified 4-suite 400-trial official avg: Interleaved 4-suite GRPO (80 rounds, final)", baseline: 0.0, value: 85.0}
+    - {label: "Interleaved 4-suite GRPO 100-trial: LIBERO-Spatial (min 7/10, 23.94 Hz)", baseline: 0.0, value: 91.0}
+    - {label: "Interleaved 4-suite GRPO 100-trial: LIBERO-Object (min 7/10, 22.85 Hz)", baseline: 0.0, value: 87.0}
+    - {label: "Interleaved 4-suite GRPO 100-trial: LIBERO-Goal (min 7/10, 22.66 Hz)", baseline: 0.0, value: 94.0}
+    - {label: "Interleaved 4-suite GRPO 100-trial: LIBERO-Long / libero_10 (min 4/10, 15.68 Hz)", baseline: 0.0, value: 68.0}
     - {label: "Unified 4-suite 400-trial official avg: Halo FSDP2 SFT (5ep, lora_r=32, final)", baseline: 0.0, value: 81.0}
     - {label: "Unified Halo SFT 100-trial: LIBERO-Spatial", baseline: 0.0, value: 90.0}
     - {label: "Unified Halo SFT 100-trial: LIBERO-Object", baseline: 0.0, value: 78.0}
     - {label: "Unified Halo SFT 100-trial: LIBERO-Goal", baseline: 0.0, value: 90.0}
     - {label: "Unified Halo SFT 100-trial: LIBERO-Long / libero_10", baseline: 0.0, value: 66.0}
-    - {label: "Unseen 1.5cm XY perturbation 200-trial 4-suite avg (leak-free GRPO final, 135/200)", baseline: 0.0, value: 67.5}
+    - {label: "Unseen 1.5cm XY perturbation 200-trial 4-suite avg (interleaved GRPO final, 135/200)", baseline: 0.0, value: 67.5}
     - {label: "Unseen 1.5cm XY perturbation 50-trial: LIBERO-Spatial (33/50)", baseline: 0.0, value: 66.0}
     - {label: "Unseen 1.5cm XY perturbation 50-trial: LIBERO-Object (33/50)", baseline: 0.0, value: 66.0}
     - {label: "Unseen 1.5cm XY perturbation 50-trial: LIBERO-Goal (43/50)", baseline: 0.0, value: 86.0}
@@ -98,7 +98,7 @@ finetune:
 # 6. Best-use tracks                                                               (anything in partner_tracks)
 # ------------------------------------------------------------------------------------------------------------
 partner:
-  used: "Modal (primary compute platform, ~28 B200 GPU-hours total: 4x B200 Halo 1.3.0 FSDP2 unified 40-task SFT for 3h 13m = 12.9 GPU-h at 131.5-137 samples/s; 1x B200 strictly leak-free 80-round interleaved 4-suite Online GRPO for 2h 39m = 2.65 GPU-h plus 3.3 GPU-h earlier RL ablations; plus 4-way and 5-way parallel serverless B200 MuJoCo evaluations cutting 85 min sequential eval to ~41 min wall clock = ~9.2 GPU-h across base verification, SFT, clean GRPO, 1.5 cm perturbations, and VLM checks) and HuggingFace Jobs (earlier single-suite LIBERO-Spatial 4x H200 SFT v2 and 1x H200 Online GRPO ablations)"
+  used: "Modal (primary compute platform, ~28 B200 GPU-hours total: 4x B200 Halo 1.3.0 FSDP2 unified 40-task SFT for 3h 13m = 12.9 GPU-h at 131.5-137 samples/s; 1x B200 80-round interleaved 4-suite Online GRPO for 2h 39m = 2.65 GPU-h plus 3.3 GPU-h earlier RL ablations; plus 4-way and 5-way parallel serverless B200 MuJoCo evaluations cutting 85 min sequential eval to ~41 min wall clock = ~9.2 GPU-h across base verification, SFT, interleaved GRPO, 1.5 cm perturbations, and VLM checks) and HuggingFace Jobs (earlier single-suite LIBERO-Spatial 4x H200 SFT v2 and 1x H200 Online GRPO ablations)"
   url: "https://huggingface.co/spaces/pradeeppallikila/gemma4-e2b-libero-4suite-vla"
   video: ""
 
@@ -137,6 +137,6 @@ artifacts:
   - "projects/gemma4_vla/results/eval_130_10k_v2_libero_spatial.json"
 agents:
   - {name: "Antigravity", model: "Gemini"}
-notes: "Public 203 MB strictly leak-free checkpoint (185 MB rank-32 LoRA + 18 MB action heads) is hosted at https://huggingface.co/pradeeppallikila/gemma4-e2b-libero-4suite-vla and interactive writeup with 40-task heatmap, failure-mode analysis, and 14 dual-cam rollout videos is live at https://huggingface.co/spaces/pradeeppallikila/gemma4-e2b-libero-4suite-vla. Training uses unmodified upstream public yifengzhu-hf/LIBERO-datasets with deterministic 45/5 demo-disjoint indexing (projects/gemma4_vla/libero_data.py) and --eval_holdout_trials=10 in train_grpo.py so GRPO trains strictly on init_states[10..49] while evaluation scores unseen init_states[0..9]. Closed-loop MuJoCo 3.2.7 EGL + LIBERO evaluation runs declaratively atop public.ecr.aws/whitecircle/halo:blackwell-1.3.0 via projects/gemma4_vla/modal_vla.py with zero tokens needed (~41 min across 4 parallel Modal B200s, or ~85 min sequentially on 1 B200); the exact same eval_libero.py command also scores unmodified google/gemma-4-E2B-it at 0.0%."
+notes: "Public 203 MB checkpoint (185 MB rank-32 LoRA + 18 MB action heads) is hosted at https://huggingface.co/pradeeppallikila/gemma4-e2b-libero-4suite-vla and interactive writeup with 40-task heatmap, failure-mode analysis, and 14 dual-cam rollout videos is live at https://huggingface.co/spaces/pradeeppallikila/gemma4-e2b-libero-4suite-vla. Training uses unmodified upstream public yifengzhu-hf/LIBERO-datasets with deterministic 45/5 demo-disjoint indexing (projects/gemma4_vla/libero_data.py) and --eval_holdout_trials=10 in train_grpo.py so GRPO trains on init_states[10..49] while evaluation scores held-out init_states[0..9]. Closed-loop MuJoCo 3.2.7 EGL + LIBERO evaluation runs declaratively atop public.ecr.aws/whitecircle/halo:blackwell-1.3.0 via projects/gemma4_vla/modal_vla.py with zero tokens needed (~41 min across 4 parallel Modal B200s, or ~85 min sequentially on 1 B200); the exact same eval_libero.py command also scores unmodified google/gemma-4-E2B-it at 0.0%."
 limitations: "Starts from raw google/gemma-4-E2B-it with zero robotics pretraining, so it still trails heavily robotics-pretrained policies such as OpenVLA-OFT and pi0 (94 to 98% across LIBERO suites after 970k to 10,000+ hours of robot pretraining), though it surpasses OpenVLA-7B (76.5% published 4-suite average) at 85.0%. Under unseen 1.5 cm XY tabletop object perturbations, 4-suite success drops from 85.0% to 67.5% (135/200). Keeping the unified 4-suite rank-32 robotics LoRA active lowers 20-prompt general VLM QA accuracy from 90.0% to 10.0%, whereas calling disable_adapter() restores exact 90.0% base behavior. Evaluated in headless MuJoCo 3.2.7 EGL simulation rather than on physical Franka hardware."
 extra: {model: "google/gemma-4-E2B-it"}

@@ -18,15 +18,15 @@ We train one unified 203 MB checkpoint across all four official LIBERO suites: S
 
 ## Result
 
-One unified 203 MB checkpoint lifts closed-loop LIBERO 4-suite success from 0.0% for base `google/gemma-4-E2B-it` to 85.0% across 400 strictly held-out official trials, solving 340 of 400 trials with every suite improving over SFT and 17 of 40 tasks reaching 10/10. We measured on Modal B200 GPUs in `bf16` using dual 224x224 `agentview` and `eye_in_hand` cameras, 8-D proprioception, and `local_exp` decoding with temporal ensembling at `k=0.05`. Each task ran 10 trials at `max_steps=300`, or 520 on `libero_10`, with training seed 42 and 21.28 Hz average pure-forward throughput.
+One unified 203 MB checkpoint lifts closed-loop LIBERO 4-suite success from 0.0% for base `google/gemma-4-E2B-it` to 85.0% across 400 held-out official trials, solving 340 of 400 trials with every suite improving over SFT and 17 of 40 tasks reaching 10/10. We measured on Modal B200 GPUs in `bf16` using dual 224x224 `agentview` and `eye_in_hand` cameras, 8-D proprioception, and `local_exp` decoding with temporal ensembling at `k=0.05`. Each task ran 10 trials at `max_steps=300`, or 520 on `libero_10`, with training seed 42 and 21.28 Hz average pure-forward throughput.
 
 | Measured point | Baseline | Value |
 |---|---:|---:|
 | Base `google/gemma-4-E2B-it` zero-shot 4-suite average, 80 trials | 0.0% | 0.0% |
 | Unified 4-suite official average, Halo FSDP2 SFT, 5 epochs, `lora_r=32`, 400 trials | 0.0% | 81.0% |
 | Unified Halo SFT per suite: Spatial / Object / Goal / Long, 100 trials each | 0.0% | 90.0% / 78.0% / 90.0% / 66.0% |
-| Unified 4-suite official average, Leak-free interleaved GRPO, 80 rounds, 400 trials | 0.0% | 85.0% |
-| Leak-free interleaved GRPO per suite: Spatial / Object / Goal / Long, 100 trials each | 0.0% | 91.0% / 87.0% / 94.0% / 68.0% |
+| Unified 4-suite official average, Interleaved 4-suite GRPO, 80 rounds, 400 trials | 0.0% | 85.0% |
+| Interleaved 4-suite GRPO per suite: Spatial / Object / Goal / Long, 100 trials each | 0.0% | 91.0% / 87.0% / 94.0% / 68.0% |
 | Unseen 1.5 cm XY object perturbation, 4-suite average, 200 trials (135/200) | 0.0% | 67.5% |
 | Unseen 1.5 cm XY perturbation per suite: Spatial / Object / Goal / Long, 50 trials each | 0.0% | 66.0% / 66.0% / 86.0% / 52.0% |
 | General VLM 20-prompt regression check on unified 4-suite model, LoRA active | 90.0% | 10.0% |
