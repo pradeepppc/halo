@@ -53,7 +53,7 @@ Passing `--checkpoint_repo=google/gemma-4-E2B-it` scores the unmodified base mod
 
 ## Limits
 
-This model starts from raw `google/gemma-4-E2B-it` with zero robotics pretraining, so it still trails robotics-pretrained VLAs such as OpenVLA-OFT and pi0, which reach 94 to 98% across LIBERO suites after 970k to 10,000+ hours of robot data. It does surpass OpenVLA-7B, which reports a 76.5% 4-suite average. Under unseen 1.5 cm XY object perturbations across all four suites, success drops from 85.0% to 67.5%. Keeping the unified rank-32 robotics LoRA active lowers 20-prompt general QA accuracy from 90.0% to 10.0%, while calling `disable_adapter()` restores exact 90.0% base behavior without extra memory. All evaluations ran in headless MuJoCo 3.2.7 EGL simulation rather than on physical Franka hardware.
+This model starts from raw `google/gemma-4-E2B-it` with zero robotics pretraining, so it still trails robotics-pretrained VLAs such as OpenVLA-OFT and pi0, which reach 94 to 98% across LIBERO suites after 970k to 10,000+ hours of robot data. It does surpass OpenVLA-7B, which reports a 76.5% 4-suite average. Under unseen 1.5 cm XY object perturbations across all four suites, success drops from 85.0% to 67.5%. Keeping the unified rank-32 robotics LoRA active lowers 20-prompt general QA accuracy from 90.0% to 10.0%, while calling `disable_adapter()` restores exact 90.0% base behavior. All evaluations ran in headless MuJoCo 3.2.7 EGL simulation rather than on physical Franka hardware.
 
 ## Acknowledgment
 
