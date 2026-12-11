@@ -42,7 +42,7 @@ One unified 203 MB checkpoint lifts closed-loop LIBERO 4-suite success from 0.0%
 python -m projects.gemma4_vla.eval_libero --checkpoint_repo=pradeeppallikila/gemma4-e2b-libero-4suite-vla --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble --seed=0
 ```
 
-Passing `--checkpoint_repo=google/gemma-4-E2B-it` scores the unmodified base model with the same evaluator. On 1 B200 GPU with MuJoCo 3.2.7 EGL and LIBERO installed atop `halo:blackwell-1.3.0`, all 400 trials run sequentially in about 85 minutes, or in about 41 minutes across four parallel Modal B200 containers via `projects/gemma4_vla/modal_vla.py` with zero tokens.
+Passing `--checkpoint_repo=google/gemma-4-E2B-it` scores the unmodified base model with the same evaluator. On 1 B200 GPU with MuJoCo 3.2.7 EGL and LIBERO installed atop `halo:blackwell-1.3.0`, all 400 trials run sequentially in about 85 minutes. Across four parallel Modal B200 containers via `projects/gemma4_vla/modal_vla.py`, the same 400 trials finish in about 41 minutes with zero tokens.
 
 ## What it builds on
 
