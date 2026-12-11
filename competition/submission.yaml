@@ -92,7 +92,7 @@ finetune:
   generated_with: []
   eval_command: "python -m projects.gemma4_vla.eval_libero --checkpoint_repo=pradeeppallikila/gemma4-e2b-libero-4suite-vla --suite=all --trials_per_task=10 --image_size=224 --replan_steps=2 --decode_mode=local_exp --temporal_ensemble --seed=0"
   eval_data: "https://github.com/Lifelong-Robot-Learning/LIBERO"
-  post: ""
+  post: "https://x.com/pradeeppal2000/status/2131408726527733806"
 
 # ------------------------------------------------------------------------------------------------------------
 # 6. Best-use tracks                                                               (anything in partner_tracks)
@@ -100,12 +100,12 @@ finetune:
 partner:
   used: "Modal (primary compute platform, ~28 B200 GPU-hours total: 4x B200 Halo 1.3.0 FSDP2 unified 40-task SFT for 3h 13m = 12.9 GPU-h at 131.5-137 samples/s; 1x B200 80-round interleaved 4-suite Online GRPO for 2h 39m = 2.65 GPU-h plus 3.3 GPU-h earlier RL ablations; plus 4-way and 5-way parallel serverless B200 MuJoCo evaluations cutting 85 min sequential eval to ~41 min wall clock = ~9.2 GPU-h across base verification, SFT, interleaved GRPO, 1.5 cm perturbations, and VLM checks) and HuggingFace Jobs (earlier single-suite LIBERO-Spatial 4x H200 SFT v2 and 1x H200 Online GRPO ablations)"
   url: "https://huggingface.co/spaces/pradeeppallikila/gemma4-e2b-libero-4suite-vla"
-  video: ""
+  video: "https://huggingface.co/spaces/pradeeppallikila/gemma4-e2b-libero-4suite-vla/resolve/main/videos/gemma4_vla_4suite_2x2.mp4"
 
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
 # ------------------------------------------------------------------------------------------------------------
-final_review: false
+final_review: true
 trajectories: []
 builds_on:
   - "https://huggingface.co/google/gemma-4-E2B-it"
