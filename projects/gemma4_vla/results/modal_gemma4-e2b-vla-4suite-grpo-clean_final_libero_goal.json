@@ -1,0 +1,197 @@
+{
+  "checkpoint_dir": "/tmp/eval_ckpt",
+  "model_mode": "vla_parallel_chunk",
+  "suite": "libero_goal",
+  "seed": 0,
+  "decode_mode": "local_exp",
+  "replan_steps": 2,
+  "temporal_ensemble": true,
+  "perturb_init_std": 0.0,
+  "overall_success": 94,
+  "overall_trials": 100,
+  "overall_rate": 0.94,
+  "pure_forward_hz": 22.66,
+  "end_to_end_hz": 12.44,
+  "tasks": {
+    "task_0": {
+      "language": "open the middle drawer of the cabinet",
+      "success": 10,
+      "trials": 10,
+      "rate": 1.0,
+      "steps": [
+        125,
+        113,
+        153,
+        137,
+        141,
+        120,
+        118,
+        129,
+        130,
+        125
+      ]
+    },
+    "task_1": {
+      "language": "put the bowl on the stove",
+      "success": 10,
+      "trials": 10,
+      "rate": 1.0,
+      "steps": [
+        92,
+        97,
+        87,
+        91,
+        89,
+        102,
+        95,
+        88,
+        91,
+        97
+      ]
+    },
+    "task_2": {
+      "language": "put the wine bottle on top of the cabinet",
+      "success": 10,
+      "trials": 10,
+      "rate": 1.0,
+      "steps": [
+        84,
+        101,
+        299,
+        109,
+        90,
+        127,
+        107,
+        119,
+        110,
+        97
+      ]
+    },
+    "task_3": {
+      "language": "open the top drawer and put the bowl inside",
+      "success": 9,
+      "trials": 10,
+      "rate": 0.9,
+      "steps": [
+        200,
+        196,
+        300,
+        201,
+        185,
+        198,
+        186,
+        187,
+        205,
+        273
+      ]
+    },
+    "task_4": {
+      "language": "put the bowl on top of the cabinet",
+      "success": 10,
+      "trials": 10,
+      "rate": 1.0,
+      "steps": [
+        81,
+        93,
+        101,
+        88,
+        86,
+        82,
+        89,
+        91,
+        83,
+        84
+      ]
+    },
+    "task_5": {
+      "language": "push the plate to the front of the stove",
+      "success": 7,
+      "trials": 10,
+      "rate": 0.7,
+      "steps": [
+        146,
+        171,
+        124,
+        153,
+        300,
+        300,
+        132,
+        116,
+        300,
+        155
+      ]
+    },
+    "task_6": {
+      "language": "put the cream cheese in the bowl",
+      "success": 8,
+      "trials": 10,
+      "rate": 0.8,
+      "steps": [
+        300,
+        111,
+        123,
+        300,
+        97,
+        90,
+        105,
+        256,
+        111,
+        184
+      ]
+    },
+    "task_7": {
+      "language": "turn on the stove",
+      "success": 10,
+      "trials": 10,
+      "rate": 1.0,
+      "steps": [
+        80,
+        80,
+        78,
+        74,
+        74,
+        84,
+        77,
+        83,
+        75,
+        70
+      ]
+    },
+    "task_8": {
+      "language": "put the bowl on the plate",
+      "success": 10,
+      "trials": 10,
+      "rate": 1.0,
+      "steps": [
+        77,
+        79,
+        77,
+        80,
+        76,
+        76,
+        86,
+        78,
+        80,
+        82
+      ]
+    },
+    "task_9": {
+      "language": "put the wine bottle on the rack",
+      "success": 10,
+      "trials": 10,
+      "rate": 1.0,
+      "steps": [
+        133,
+        131,
+        133,
+        142,
+        117,
+        127,
+        124,
+        129,
+        125,
+        129
+      ]
+    }
+  }
+}

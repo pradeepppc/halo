@@ -1,0 +1,197 @@
+{
+  "checkpoint_dir": "/tmp/eval_ckpt",
+  "model_mode": "vla_parallel_chunk",
+  "suite": "libero_10",
+  "seed": 0,
+  "decode_mode": "local_exp",
+  "replan_steps": 2,
+  "temporal_ensemble": true,
+  "perturb_init_std": 0.0,
+  "overall_success": 68,
+  "overall_trials": 100,
+  "overall_rate": 0.68,
+  "pure_forward_hz": 15.68,
+  "end_to_end_hz": 9.94,
+  "tasks": {
+    "task_0": {
+      "language": "put both the alphabet soup and the tomato sauce in the basket",
+      "success": 8,
+      "trials": 10,
+      "rate": 0.8,
+      "steps": [
+        287,
+        312,
+        375,
+        285,
+        368,
+        520,
+        520,
+        283,
+        275,
+        263
+      ]
+    },
+    "task_1": {
+      "language": "put both the cream cheese box and the butter in the basket",
+      "success": 8,
+      "trials": 10,
+      "rate": 0.8,
+      "steps": [
+        278,
+        520,
+        520,
+        259,
+        296,
+        462,
+        284,
+        288,
+        262,
+        299
+      ]
+    },
+    "task_2": {
+      "language": "turn on the stove and put the moka pot on it",
+      "success": 10,
+      "trials": 10,
+      "rate": 1.0,
+      "steps": [
+        258,
+        246,
+        250,
+        307,
+        285,
+        256,
+        272,
+        252,
+        274,
+        243
+      ]
+    },
+    "task_3": {
+      "language": "put the black bowl in the bottom drawer of the cabinet and close it",
+      "success": 10,
+      "trials": 10,
+      "rate": 1.0,
+      "steps": [
+        272,
+        219,
+        332,
+        208,
+        264,
+        216,
+        216,
+        224,
+        252,
+        237
+      ]
+    },
+    "task_4": {
+      "language": "put the white mug on the left plate and put the yellow and white mug on the right plate",
+      "success": 5,
+      "trials": 10,
+      "rate": 0.5,
+      "steps": [
+        242,
+        520,
+        520,
+        520,
+        258,
+        458,
+        250,
+        520,
+        520,
+        241
+      ]
+    },
+    "task_5": {
+      "language": "pick up the book and place it in the back compartment of the caddy",
+      "success": 6,
+      "trials": 10,
+      "rate": 0.6,
+      "steps": [
+        520,
+        205,
+        520,
+        520,
+        165,
+        198,
+        254,
+        187,
+        520,
+        242
+      ]
+    },
+    "task_6": {
+      "language": "put the white mug on the plate and put the chocolate pudding to the right of the plate",
+      "success": 6,
+      "trials": 10,
+      "rate": 0.6,
+      "steps": [
+        302,
+        272,
+        328,
+        520,
+        520,
+        520,
+        421,
+        282,
+        405,
+        520
+      ]
+    },
+    "task_7": {
+      "language": "put both the alphabet soup and the cream cheese box in the basket",
+      "success": 6,
+      "trials": 10,
+      "rate": 0.6,
+      "steps": [
+        520,
+        329,
+        276,
+        520,
+        392,
+        350,
+        520,
+        520,
+        275,
+        344
+      ]
+    },
+    "task_8": {
+      "language": "put both moka pots on the stove",
+      "success": 4,
+      "trials": 10,
+      "rate": 0.4,
+      "steps": [
+        520,
+        520,
+        397,
+        428,
+        520,
+        520,
+        520,
+        387,
+        520,
+        373
+      ]
+    },
+    "task_9": {
+      "language": "put the yellow and white mug in the microwave and close it",
+      "success": 5,
+      "trials": 10,
+      "rate": 0.5,
+      "steps": [
+        520,
+        320,
+        520,
+        520,
+        520,
+        255,
+        520,
+        265,
+        300,
+        299
+      ]
+    }
+  }
+}
