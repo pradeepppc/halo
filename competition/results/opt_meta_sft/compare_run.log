@@ -1,0 +1,685 @@
+[compare] scratch root /tmp/halo-ref (from --root)
+[compare] muse-glimmer-30b-sft-lora-1gpu: 72 measured launches, up to 36 largest-batch probes and 2 discarded warm-up launches, each a model load and 25 steps. A launch an earlier run of the same base, head and kit finished is read back.
+/usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+  _cpu_device_warning()
+12/12/2026 19:27:06 - WARNING - bitsandbytes.backends.cpu.ops - Failed to load CPU gemm_4bit_forward from kernels-community: A kernel version or revision must be specified. Use `version=<major>` for a stable kernel API version or `revision=<branch/tag/commit>` for an explicit Hub revision. See: https://huggingface.co/docs/kernels/migration. Please make sure you already `pip install kernels` and the kernels >= 0.11.1
+
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]
+Fetching 7 files:  14%|█▍        | 1/7 [00:00<00:04,  1.38it/s]
+Fetching 7 files:  29%|██▊       | 2/7 [00:00<00:02,  2.32it/s]
+Fetching 7 files:  43%|████▎     | 3/7 [00:01<00:01,  3.15it/s]
+Fetching 7 files:  57%|█████▋    | 4/7 [00:01<00:00,  3.35it/s]
+Fetching 7 files:  71%|███████▏  | 5/7 [00:01<00:00,  4.01it/s]
+Fetching 7 files:  86%|████████▌ | 6/7 [00:01<00:00,  4.23it/s]
+Fetching 7 files: 100%|██████████| 7/7 [00:01<00:00,  3.90it/s]
+[INFO|configuration_utils.py:1041] 2026-12-12 19:27:10,000 >> loading configuration file /__modal/volumes/vo-69p2fX6KZjUBx8g7CaJLJo/hf/hub/models--meta-models--Muse-Glimmer-30B/snapshots/1297fd7dfeac4598948a5d15886968435c81c2b7/config.json
+[INFO|configuration_utils.py:1115] 2026-12-12 19:27:10,004 >> Model config MuseGlimmerConfig {
+  "architectures": [
+    "MuseGlimmerForConditionalGeneration"
+  ],
+  "dtype": "bfloat16",
+  "image_token_id": 200092,
+  "model_type": "muse_glimmer",
+  "out_hidden_size": 6144,
+  "projector_hidden_act": "gelu",
+  "projector_hidden_size": 4096,
+  "text_config": {
+    "attention_bias": false,
+    "attention_dropout": 0.0,
+    "bos_token_id": 200000,
+    "eos_token_id": 200001,
+    "final_logit_softcapping": 20.0,
+    "head_dim": 128,
+    "hidden_activation": "silu",
+    "hidden_size": 6656,
+    "initializer_range": 0.02,
+    "intermediate_size": 19968,
+    "layer_rope_theta": [
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0
+    ],
+    "layer_types": [
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention"
+    ],
+    "max_position_embeddings": 131072,
+    "model_type": "muse_glimmer_text",
+    "num_attention_heads": 32,
+    "num_hidden_layers": 52,
+    "num_key_value_heads": 2,
+    "output_multiplier": 0.19611613513818404,
+    "pad_token_id": null,
+    "post_norm_eps": 1e-08,
+    "qk_scale_factor": 3.87,
+    "rms_norm_eps": 1e-05,
+    "rope_parameters": {
+      "rope_theta": 500000.0,
+      "rope_type": "default"
+    },
+    "sliding_window": 2048,
+    "tie_word_embeddings": false,
+    "use_cache": true,
+    "vocab_size": 202048
+  },
+  "transformers_version": "5.26.0",
+  "video_token_id": 200091,
+  "vision_config": {
+    "hidden_act": "gelu",
+    "hidden_size": 1536,
+    "intermediate_size": 8960,
+    "layer_norm_eps": 1e-05,
+    "layer_types": [
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "full_attention"
+    ],
+    "max_position_embeddings": 1024,
+    "merge_size": 2,
+    "model_type": "muse_glimmer_vision",
+    "num_attention_heads": 16,
+    "num_hidden_layers": 50,
+    "patch_size": 14,
+    "patch_temporal": 2,
+    "pos_emb_height": 32,
+    "pos_emb_width": 32,
+    "rope_parameters": {
+      "rope_theta": 10000.0,
+      "rope_type": "axial"
+    }
+  }
+}
+
+[INFO|configuration_utils.py:1041] 2026-12-12 19:27:25,285 >> loading configuration file /__modal/volumes/vo-69p2fX6KZjUBx8g7CaJLJo/hf/hub/models--meta-models--Muse-Glimmer-30B/snapshots/1297fd7dfeac4598948a5d15886968435c81c2b7/config.json
+[INFO|configuration_utils.py:1115] 2026-12-12 19:27:25,289 >> Model config MuseGlimmerConfig {
+  "architectures": [
+    "MuseGlimmerForConditionalGeneration"
+  ],
+  "dtype": "bfloat16",
+  "image_token_id": 200092,
+  "model_type": "muse_glimmer",
+  "out_hidden_size": 6144,
+  "projector_hidden_act": "gelu",
+  "projector_hidden_size": 4096,
+  "text_config": {
+    "attention_bias": false,
+    "attention_dropout": 0.0,
+    "bos_token_id": 200000,
+    "eos_token_id": 200001,
+    "final_logit_softcapping": 20.0,
+    "head_dim": 128,
+    "hidden_activation": "silu",
+    "hidden_size": 6656,
+    "initializer_range": 0.02,
+    "intermediate_size": 19968,
+    "layer_rope_theta": [
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0
+    ],
+    "layer_types": [
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention"
+    ],
+    "max_position_embeddings": 131072,
+    "model_type": "muse_glimmer_text",
+    "num_attention_heads": 32,
+    "num_hidden_layers": 52,
+    "num_key_value_heads": 2,
+    "output_multiplier": 0.19611613513818404,
+    "pad_token_id": null,
+    "post_norm_eps": 1e-08,
+    "qk_scale_factor": 3.87,
+    "rms_norm_eps": 1e-05,
+    "rope_parameters": {
+      "rope_theta": 500000.0,
+      "rope_type": "default"
+    },
+    "sliding_window": 2048,
+    "tie_word_embeddings": false,
+    "use_cache": true,
+    "vocab_size": 202048
+  },
+  "transformers_version": "5.26.0",
+  "video_token_id": 200091,
+  "vision_config": {
+    "hidden_act": "gelu",
+    "hidden_size": 1536,
+    "intermediate_size": 8960,
+    "layer_norm_eps": 1e-05,
+    "layer_types": [
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "full_attention"
+    ],
+    "max_position_embeddings": 1024,
+    "merge_size": 2,
+    "model_type": "muse_glimmer_vision",
+    "num_attention_heads": 16,
+    "num_hidden_layers": 50,
+    "patch_size": 14,
+    "patch_temporal": 2,
+    "pos_emb_height": 32,
+    "pos_emb_width": 32,
+    "rope_parameters": {
+      "rope_theta": 10000.0,
+      "rope_type": "axial"
+    }
+  }
+}
+
+[INFO|configuration_utils.py:1113] 2026-12-12 19:27:25,351 >> loading configuration file /__modal/volumes/vo-69p2fX6KZjUBx8g7CaJLJo/hf/hub/models--meta-models--Muse-Glimmer-30B/snapshots/1297fd7dfeac4598948a5d15886968435c81c2b7/generation_config.json
+[INFO|configuration_utils.py:1159] 2026-12-12 19:27:25,352 >> Generate config GenerationConfig {
+  "bos_token_id": 200000,
+  "do_sample": true,
+  "eos_token_id": [
+    200001,
+    200008
+  ],
+  "max_length": 131072,
+  "pad_token_id": 200018,
+  "temperature": 1.0,
+  "top_k": 64,
+  "top_p": 0.95
+}
+
+12/12/2026 19:27:25 - WARNING - halo.data.pipeline.map_cache_key - Dataset-map cache fingerprint for build_chat_row_processor.<locals>.process_row skips a value of type dict it cannot fingerprint — changes to that value will NOT invalidate the cache. If it affects the map output, thread it through cache_key_extras.
+
+tokenizing train (num_proc=24):   0%|          | 0/4096 [00:00<?, ? examples/s]
+tokenizing train (num_proc=24):   0%|          | 8/4096 [00:01<10:48,  6.30 examples/s]
+tokenizing train (num_proc=24):   4%|▍         | 169/4096 [00:01<00:23, 166.70 examples/s]
+tokenizing train (num_proc=24):  12%|█▏        | 495/4096 [00:01<00:06, 552.95 examples/s]
+tokenizing train (num_proc=24):  22%|██▏       | 905/4096 [00:01<00:02, 1077.41 examples/s]
+tokenizing train (num_proc=24):  32%|███▏      | 1331/4096 [00:01<00:01, 1629.29 examples/s]
+tokenizing train (num_proc=24):  42%|████▏     | 1702/4096 [00:01<00:01, 2042.59 examples/s]
+tokenizing train (num_proc=24):  51%|█████     | 2085/4096 [00:01<00:00, 2380.93 examples/s]
+tokenizing train (num_proc=24):  61%|██████▏   | 2514/4096 [00:02<00:00, 2706.06 examples/s]
+tokenizing train (num_proc=24):  71%|███████   | 2901/4096 [00:02<00:00, 2921.98 examples/s]
+tokenizing train (num_proc=24):  82%|████████▏ | 3344/4096 [00:02<00:00, 3260.89 examples/s]
+tokenizing train (num_proc=24):  92%|█████████▏| 3767/4096 [00:02<00:00, 3495.19 examples/s]
+tokenizing train (num_proc=24): 100%|██████████| 4096/4096 [00:02<00:00, 1444.32 examples/s]
+
+filtering train (num_proc=24):   0%|          | 0/4096 [00:00<?, ? examples/s]
+filtering train (num_proc=24):   4%|▍         | 171/4096 [00:00<00:19, 200.23 examples/s]
+filtering train (num_proc=24):  33%|███▎      | 1368/4096 [00:00<00:01, 1873.08 examples/s]
+filtering train (num_proc=24): 100%|██████████| 4096/4096 [00:01<00:00, 3345.90 examples/s]
+12/12/2026 19:27:31 - WARNING - halo.data.pipeline.map_cache_key - Dataset-map cache fingerprint for _bake_labels.<locals>.<lambda> skips a value of type dict it cannot fingerprint — changes to that value will NOT invalidate the cache. If it affects the map output, thread it through cache_key_extras.
+
+masking completions in train (num_proc=24):   0%|          | 0/4096 [00:00<?, ? examples/s]
+masking completions in train (num_proc=24):   2%|▏         | 77/4096 [00:01<01:01, 65.31 examples/s]
+masking completions in train (num_proc=24):   6%|▌         | 246/4096 [00:01<00:15, 240.76 examples/s]
+masking completions in train (num_proc=24):  13%|█▎        | 522/4096 [00:01<00:06, 562.39 examples/s]
+masking completions in train (num_proc=24):  20%|██        | 833/4096 [00:01<00:03, 932.00 examples/s]
+masking completions in train (num_proc=24):  39%|███▊      | 1578/4096 [00:01<00:01, 2088.26 examples/s]
+masking completions in train (num_proc=24):  48%|████▊     | 1975/4096 [00:01<00:00, 2168.51 examples/s]
+masking completions in train (num_proc=24):  57%|█████▋    | 2330/4096 [00:01<00:00, 2407.60 examples/s]
+masking completions in train (num_proc=24):  67%|██████▋   | 2729/4096 [00:02<00:00, 2749.43 examples/s]
+masking completions in train (num_proc=24):  77%|███████▋  | 3142/4096 [00:02<00:00, 3041.65 examples/s]
+masking completions in train (num_proc=24):  86%|████████▋ | 3538/4096 [00:02<00:00, 3206.65 examples/s]
+masking completions in train (num_proc=24): 100%|██████████| 4096/4096 [00:02<00:00, 3636.28 examples/s]
+masking completions in train (num_proc=24): 100%|██████████| 4096/4096 [00:02<00:00, 1569.04 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/800 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 800/800 [00:00<00:00, 230298.09 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 800/800 [00:00<00:00, 222185.35 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/1 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 790.63 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 742.35 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/800 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 800/800 [00:00<00:00, 274676.10 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 800/800 [00:00<00:00, 261735.04 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/1 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 812.38 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 763.85 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/400 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 400/400 [00:00<00:00, 118166.05 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 400/400 [00:00<00:00, 113221.87 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/1 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 776.72 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 723.16 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/200 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 200/200 [00:00<00:00, 63186.26 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 200/200 [00:00<00:00, 60241.35 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/1 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 781.64 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 734.04 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/100 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 36083.14 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 100/100 [00:00<00:00, 34077.87 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/1 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 676.94 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 638.40 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/50 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 50/50 [00:00<00:00, 18301.35 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 50/50 [00:00<00:00, 17321.81 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/1 [00:00<?, ? examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 749.12 examples/s]
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 701.51 examples/s]
+[data] muse-glimmer-30b-sft-lora-1gpu seq 1024: 1 data-parallel ranks, sha256 ae73c91e5319509d1cd1edc8cc5191cbadc2c2a5ff989848527483afab45c457
+[data] muse-glimmer-30b-sft-lora-1gpu seq 2048: 1 data-parallel ranks, sha256 d33a251b03bfa99d45971f8f1aaadd677deee7d59e9c291c51ddd4b7f16d203a
+[data] muse-glimmer-30b-sft-lora-1gpu seq 4096: 1 data-parallel ranks, sha256 0d63c5cee24e7df5cce219dc1bfcf7f5fb1d223522b8724782ddbd5a9d68253a
+[data] muse-glimmer-30b-sft-lora-1gpu seq 8192: 1 data-parallel ranks, sha256 0b8e420da628486d8852e6f599add4c000b3a06ac1bdf5bdc1ca579ca1a3b5bb
+[data] muse-glimmer-30b-sft-lora-1gpu seq 16384: 1 data-parallel ranks, sha256 92128c652bf6bc240fd9d45034110d9be2860aca48530af64dc7fc83253f02b3
+[data] muse-glimmer-30b-sft-lora-1gpu seq 32768: 1 data-parallel ranks, sha256 dfff69f336d46cc2dd299a605d5932f842a25556b9c3beae55e879435f70dc00
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/1024x1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 2 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/1024x2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 4 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/1024x4
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 8 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/1024x8
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 16 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/1024x16
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 32 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/1024x32
+[compare] seq 1k, batch max: the base fits batch 32
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/2048x1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 2 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/2048x2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 4 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/2048x4
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 8 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/2048x8
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 16 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/2048x16
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 32 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/2048x32
+[compare] seq 2k, batch max: the base fits batch 16
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/4096x1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 2 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/4096x2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 4 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/4096x4
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 8 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/4096x8
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 16 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/4096x16
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 12 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/4096x12
+[compare] seq 4k, batch max: the base fits batch 8
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/8192x1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 2 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/8192x2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 4 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/8192x4
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 8 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/8192x8
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 6 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/8192x6
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 5 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/8192x5
+[compare] seq 8k, batch max: the base fits batch 4
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/16384x1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 2 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/16384x2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 4 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/16384x4
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 3 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/16384x3
+[compare] seq 16k, batch max: the base fits batch 2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 32k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/32768x1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 32k, batch 2 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/max-batch/32768x2
+[compare] seq 32k, batch max: the base fits batch 1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x1/warm-up-head
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x1/warm-up-base
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x1/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x1/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x1/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x1/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x1/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x1/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 32 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x32/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 32 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x32/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 32 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x32/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 32 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x32/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 32 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x32/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 1k, batch 32 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/1024x32/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x1/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x1/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x1/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x1/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x1/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x1/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 16 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x16/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 16 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x16/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 16 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x16/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 16 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x16/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 16 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x16/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 2k, batch 16 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/2048x16/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x1/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x1/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x1/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x1/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x1/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x1/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 8 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x8/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 8 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x8/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 8 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x8/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 8 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x8/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 8 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x8/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 4k, batch 8 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/4096x8/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x1/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x1/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x1/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x1/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x1/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x1/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 4 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x4/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 4 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x4/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 4 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x4/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 4 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x4/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 4 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x4/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 8k, batch 4 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/8192x4/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x1/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x1/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x1/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x1/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x1/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x1/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 2 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x2/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 2 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x2/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 2 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x2/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 2 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x2/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 2 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x2/head-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 16k, batch 2 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/16384x2/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 32k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/32768x1/base-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 32k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/32768x1/head-1
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 32k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/32768x1/head-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 32k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/32768x1/base-2
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 32k, batch 1 base in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/32768x1/base-3
+[compare] muse-glimmer-30b-sft-lora-1gpu seq 32k, batch 1 head in /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/32768x1/head-3
+muse-glimmer-30b-sft-lora-1gpu: base f46dfdbb0bd1, head 43a2cf111e4a
+point                    base tokens/s/GPU   head tokens/s/GPU  speedup  base GiB  head GiB  checks
+seq 1k, batch 1                    2,953.6             4,570.6    1.547      61.0      77.7  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 1k, batch 32                   4,109.1             5,280.4    1.285     165.9     130.7  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 2k, batch 1                    3,644.0             5,947.2    1.632      64.4      97.8  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 2k, batch 16                   4,092.5             5,239.1    1.280     165.9     130.7  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 4k, batch 1                    3,950.9             5,660.2    1.433      71.2     106.9  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 4k, batch 8                    4,058.6             5,163.4    1.272     165.9     130.7  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 8k, batch 1                    4,097.0             5,214.7    1.273      84.7     111.5  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 8k, batch 4                    4,188.4             5,100.9    1.218     165.9     130.7  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 16k, batch 1                   4,133.2             5,074.3    1.228     111.8     117.9  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 16k, batch 2                   4,149.5             5,016.3    1.209     165.9     130.7  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 32k, batch 1                   4,007.1             4,845.9    1.209     165.9     130.8  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+gain (geometric mean over 11 of 11 points): 1.319 (+31.9%, 11 points outside noise)
+[compare] wrote /mnt/halo/results/muse-glimmer-30b-sft-lora-1gpu/opt-meta-sft-final/out/result.json
