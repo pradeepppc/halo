@@ -15,6 +15,7 @@ step's denominator."""
 
 import logging
 from collections.abc import Callable
+from contextlib import contextmanager
 from typing import Any, Union
 
 import datasets
@@ -33,7 +34,7 @@ from transformers import (
     Trainer,
     TrainerCallback,
 )
-from trl.trainer.utils import disable_dropout_in_model, selective_log_softmax
+from trl.trainer.utils import disable_dropout_in_model
 
 from halo.callbacks.variable_scheduler import VariableSchedulerCallback
 from halo.configs.grpo_offline import OfflineGRPOConfig
@@ -47,17 +48,23 @@ from halo.data.collators.offline_grpo import (
 from halo.distributed.context_parallel.sequence_chunks import cp_chunk_bounds, cp_sum_rows
 from halo.distributed.parallelism_config import ParallelismConfig
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX, loss_token_counts_per_row
+from halo.kernels.selective_log_softmax import fast_selective_log_softmax
 from halo.model_loading.parallel.frozen_models import place_and_freeze
 from halo.model_loading.parallel.peft_setup import peft_bf16_autocast, prepare_policy_model
 from halo.model_loading.parallel.whole_model import resolve_trainer_model
 from halo.models.attention.selection import effective_attn_implementation
 from halo.models.introspection.context_window import is_bounded_length
+from halo.models.introspection.module_tree import hidden_state_backbone
+from halo.models.introspection.unwrapping import base_transformers_model
+from halo.models.moe.family_specs import attention_reads_row_positions
+from halo.models.segment_markers import segment_markers_for
 from halo.runtime.collectives import all_gather_cat
-from halo.runtime.ranks import is_global_main_process
+from halo.runtime.ranks import is_global_main_process, is_multi_rank_run
 from halo.trainers.construction.training_args_overrides import keep_all_dataset_columns
 from halo.trainers.distributed_trainer import DistributedTrainerMixin
 from halo.trainers.full_logits_memory import LogitsWidth
-from halo.trainers.grpo.logprob_scoring import LogprobScoringMixin
+from halo.trainers.grpo.logprob_scoring import LogprobScoringMixin, _completion_window
+from halo.trainers.grpo.packed_forward import build_packed_rows
 from halo.trainers.grpo.objective.advantages import GROUP_ADVANTAGE_METHODS
 from halo.trainers.grpo.objective.offline_loss import (
     LOSS_TYPES,
@@ -450,8 +457,107 @@ class OfflineGRPOTrainer(
         attention_mask = torch.cat([batch["prompt_attention_mask"], batch["completion_attention_mask"]], dim=1)
         return input_ids, attention_mask, completion_ids.size(1), batch.get(VISION_INPUTS_KEY, {})
 
+    _FLASH_VARLEN_BACKENDS = frozenset({"flash_attention_2", "flash_attention_3", "flash_attention_4"})
+
+    def _can_pack_full_logits(
+        self, unwrapped_model, batch_size: int, logits_to_keep: int, vision_inputs: dict
+    ) -> bool:
+        """True when full-logits scoring can unpad and varlen-pack the batch through ``_packed_hidden_state``,
+        projecting only real completion hidden states through ``lm_head``."""
+        if vision_inputs or logits_to_keep <= 0 or self._armed_completion_term is not None:
+            return False
+        if unwrapped_model.get_output_embeddings() is None:
+            return False
+        config = getattr(unwrapped_model, "config", None)
+        if config is None or attention_reads_row_positions(config):
+            return False
+        if batch_size > 1 and effective_attn_implementation(config) not in self._FLASH_VARLEN_BACKENDS:
+            return False
+        return True
+
+    @staticmethod
+    def _activations_fit_in_vram(backbone, num_tokens: int, device: torch.device) -> bool:
+        """True on single-GPU CUDA when skipping activation checkpointing for ``num_tokens`` fits comfortably
+        inside free VRAM (exact same forward/backward math, eliminating 2x layer forward + checkpoint hook overhead)."""
+        if device.type != "cuda" or is_multi_rank_run() or num_tokens <= 0:
+            return False
+        config = getattr(backbone, "config", None)
+        num_layers = getattr(config, "num_hidden_layers", None)
+        hidden_size = getattr(config, "hidden_size", None)
+        intermediate_size = getattr(config, "intermediate_size", None) or (hidden_size * 4 if hidden_size else None)
+        if not num_layers or not hidden_size or not intermediate_size:
+            return False
+        # Conservative bf16 saved-activation estimate per token across all layers: (12*H + 3*I) * 2 bytes * L.
+        est_bytes = num_tokens * (12 * hidden_size + 3 * intermediate_size) * 2 * num_layers
+        free_bytes, total_bytes = torch.cuda.mem_get_info(device)
+        return est_bytes < min(int(free_bytes * 0.45), int(total_bytes * 0.35))
+
+    @staticmethod
+    @contextmanager
+    def _maybe_bypass_activation_checkpointing(backbone, num_tokens: int, device: torch.device):
+        """Temporarily disables per-layer ``gradient_checkpointing`` (transformers 5.x ``GradientCheckpointingLayer``)
+        when saved activations fit comfortably in free VRAM, restoring every toggled module in ``finally``."""
+        if not backbone.training or not OfflineGRPOTrainer._activations_fit_in_vram(backbone, num_tokens, device):
+            yield
+            return
+        toggled = [m for m in backbone.modules() if getattr(m, "gradient_checkpointing", False)]
+        if not toggled:
+            yield
+            return
+        for m in toggled:
+            m.gradient_checkpointing = False
+        try:
+            yield
+        finally:
+            for m in toggled:
+                m.gradient_checkpointing = True
+
+    def _packed_full_logits_impl(
+        self, unwrapped_model, input_ids, attention_mask, logits_to_keep, unpadded_single_row: bool = False
+    ):
+        backbone = hidden_state_backbone(unwrapped_model)
+        transform = self._head_transform(base_transformers_model(unwrapped_model))
+        lm_head = unwrapped_model.get_output_embeddings()
+
+        if unpadded_single_row and input_ids.size(0) == 1:
+            with self._maybe_bypass_activation_checkpointing(backbone, input_ids.size(1), input_ids.device):
+                hidden = backbone(input_ids=input_ids, attention_mask=None, use_cache=False).last_hidden_state
+            comp_hidden = hidden[0, -(logits_to_keep + 1) : -1]
+            logits = transform.project(lm_head, comp_hidden)
+            targets = input_ids[0, -logits_to_keep:]
+            return fast_selective_log_softmax(logits, targets).unsqueeze(0)
+
+        spans, n_comps = self._row_spans_for(attention_mask, logits_to_keep)
+        widths = [max(n_comp, 1) for n_comp in n_comps]
+        rows = build_packed_rows(input_ids, spans, widths, segment_markers_for(unwrapped_model.config))
+        with self._maybe_bypass_activation_checkpointing(backbone, rows.input_ids.size(1), input_ids.device):
+            hidden = self._packed_hidden_state(unwrapped_model, rows)
+        logits = transform.project(lm_head, hidden)
+        completion_ids = input_ids[:, -logits_to_keep:]
+        targets = torch.cat([row_ids[:width] for row_ids, width in zip(completion_ids, widths, strict=True)])
+        logps = fast_selective_log_softmax(logits, targets)
+        return _completion_window(logps.split(widths), logits_to_keep)
+
     def _get_per_token_logps(self, model, input_ids, attention_mask, logits_to_keep, vision_inputs):
         if self._scores_full_logits:
+            unwrapped = self.accelerator.unwrap_model(model)
+            if self._can_pack_full_logits(unwrapped, input_ids.size(0), logits_to_keep, vision_inputs):
+                unpadded_single_row = (
+                    input_ids.size(0) == 1
+                    and type(getattr(self, "data_collator", None)) is OfflineGRPODataCollatorWithPadding
+                    and self._armed_row_spans is None
+                    and self._given_row_spans is None
+                )
+                return self._redirect_hidden_state_forward(
+                    model,
+                    unwrapped,
+                    self._packed_full_logits_impl,
+                    unwrapped_model=unwrapped,
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    logits_to_keep=logits_to_keep,
+                    unpadded_single_row=unpadded_single_row,
+                )
             # +1 because the last logit (next-token pred) is excluded below.
             logits = model(
                 input_ids=input_ids,
@@ -463,7 +569,7 @@ class OfflineGRPOTrainer(
 
             input_ids = input_ids[:, -logits_to_keep:]
             logits = logits[:, -logits_to_keep:]
-            selected_logps = selective_log_softmax(logits, input_ids)
+            selected_logps = fast_selective_log_softmax(logits, input_ids)
         else:
             selected_logps, _ = self._chunked_completion_logps(
                 model, input_ids, attention_mask, logits_to_keep, vision_inputs=vision_inputs
