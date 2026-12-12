@@ -1,0 +1,23 @@
+[compare] scratch root /tmp/halo-ref (from --root)
+[compare] gpt-oss-20b-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]
+Fetching 9 files:  11%|█         | 1/9 [00:00<00:04,  1.64it/s]
+Fetching 9 files:  33%|███▎      | 3/9 [00:00<00:01,  3.85it/s]
+Fetching 9 files:  56%|█████▌    | 5/9 [00:01<00:00,  5.83it/s]
+Fetching 9 files:  89%|████████▉ | 8/9 [00:01<00:00,  9.04it/s]
+Fetching 9 files: 100%|██████████| 9/9 [00:01<00:00,  6.81it/s]
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample head in /tmp/halo-ref/results/gpt-oss-20b-data-processing-cpu16/sample/warm-up-head
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample base in /tmp/halo-ref/results/gpt-oss-20b-data-processing-cpu16/sample/warm-up-base
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample base in /tmp/halo-ref/results/gpt-oss-20b-data-processing-cpu16/sample/base-1
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample head in /tmp/halo-ref/results/gpt-oss-20b-data-processing-cpu16/sample/head-1
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample head in /tmp/halo-ref/results/gpt-oss-20b-data-processing-cpu16/sample/head-2
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample base in /tmp/halo-ref/results/gpt-oss-20b-data-processing-cpu16/sample/base-2
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample base in /tmp/halo-ref/results/gpt-oss-20b-data-processing-cpu16/sample/base-3
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample head in /tmp/halo-ref/results/gpt-oss-20b-data-processing-cpu16/sample/head-3
+gpt-oss-20b-data-processing-cpu16: base f46dfdbb0bd1, head c5421bfc7554
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       3,629.8             7,610.9    2.097  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.097 (+109.7%, 1 points outside noise)
+[compare] wrote /tmp/halo-ref/results/gpt-oss-20b-data-processing-cpu16/result.json
