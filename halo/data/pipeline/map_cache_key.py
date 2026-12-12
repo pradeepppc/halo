@@ -13,6 +13,7 @@ import types
 from collections.abc import Callable
 from typing import Any
 
+import datasets
 from datasets import Dataset, DatasetDict, Features
 from transformers import ProcessorMixin
 
@@ -88,6 +89,8 @@ def _tokenizer_content_sig(val: Any) -> str | None:
     """Content hash of what a tokenizer does to text: its fast backend's state minus the per-call keys, else its
     vocab. ``None`` when neither is readable, warned once per type when reading raised: the ``name_or_path``
     fallback then misses the cache on every resume leg and reuses it across a same-path content change."""
+    if not datasets.is_caching_enabled():
+        return f"scratch-{id(val):x}"
     try:
         backend = getattr(val, "backend_tokenizer", None)
         if backend is not None:
