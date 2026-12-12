@@ -195,6 +195,13 @@ class DistributedSFTTrainer(DistributedTrainerMixin, SFTTrainer):
             )
             inputs["return_token_accuracy"] = True
             inputs["use_token_scaling"] = self.args.loss_type == "dft"
+        elif (
+            not self.LOSS_READS_LOGITS
+            and isinstance(getattr(self, "model", None), torch.nn.Module)
+            and self.model.training
+            and getattr(base_transformers_model(self.model), "_halo_supports_fused_skip_logits", False)
+        ):
+            inputs["skip_logits"] = True
 
     def _pad_to_cp_multiple(self, inputs) -> None:
         """Pad sequence columns in place to a multiple of ``cp_size``, with the tokenizer's pad id (never vocabulary
