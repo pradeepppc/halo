@@ -1,11 +1,16 @@
 """Text row processors: the per-row chat render and tokenization a coordinated map runs over a text corpus."""
 
 import functools
+import os
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
-from transformers import PreTrainedTokenizer
+import pyarrow as pa
+from datasets import Dataset, DatasetInfo, Features, Sequence, Value
+from datasets.table import InMemoryTable
+from transformers import PreTrainedTokenizer, PreTrainedTokenizerFast
 
 from halo.data.chat_render import (
     render_chat_template,
@@ -22,6 +27,7 @@ from halo.data.conversation import (
 )
 from halo.data.pipeline.rejected_rows import build_rejection_row
 from halo.data.token_alignment import ALIGNED_ROW_COLUMNS, tokenize_aligned_training_conversation
+from halo.model_loading.tokenizer_backend import GigatokenTokenizerProxy
 from halo.models.introspection.context_window import is_bounded_length
 
 _TEXT_RENDER_KNOBS = (
@@ -226,3 +232,125 @@ def build_text_row_processor(
         return {"input_ids": ids, "attention_mask": [1] * len(ids)}
 
     return process_row
+
+
+_FAST_TEXT_CHUNK_ROWS = 512
+_INT32_MAX = (1 << 31) - 1
+
+
+def can_fast_tokenize_text(tokenizer: Any) -> bool:
+    """True when ``tokenizer`` can run ``backend_tokenizer.encode_batch_fast`` directly with exact parity to
+    ``tokenizer(text, add_special_tokens=False, truncation=False)`` and int32 token IDs."""
+    if type(tokenizer) is GigatokenTokenizerProxy or not isinstance(tokenizer, PreTrainedTokenizerFast):
+        return False
+    backend = getattr(tokenizer, "backend_tokenizer", None)
+    if backend is None or not callable(getattr(backend, "encode_batch_fast", None)):
+        return False
+    if backend.padding is not None or backend.truncation is not None:
+        return False
+    if getattr(tokenizer, "split_special_tokens", False):
+        return False
+    eos_id = getattr(tokenizer, "eos_token_id", None)
+    if eos_id is not None and eos_id > _INT32_MAX:
+        return False
+    return len(tokenizer) <= _INT32_MAX
+
+
+def fast_tokenize_text_dataset(
+    dataset: Dataset,
+    tokenizer: PreTrainedTokenizer,
+    *,
+    max_length: int,
+    text_field: str = "text",
+    append_eos: bool = True,
+    truncate: bool = True,
+    include_attention_mask: bool = True,
+    num_proc: int = 1,
+) -> Dataset:
+    """Batched Rust ``encode_batch_fast`` over Arrow text chunks with inline empty-row filtering and compact
+    ``int32`` Arrow output. Shares the single immutable Rust tokenizer across ``ThreadPoolExecutor`` workers when
+    ``TOKENIZERS_PARALLELISM`` is disabled (Halo's default), avoiding multiprocessing fork and tokenizer re-load."""
+    feature_map: dict[str, Any] = {"input_ids": Sequence(Value("int32"))}
+    if include_attention_mask:
+        feature_map["attention_mask"] = Sequence(Value("int8"))
+    features = Features(feature_map)
+    schema = features.arrow_schema
+
+    if len(dataset) == 0:
+        empty = pa.Table.from_pydict({name: [] for name in feature_map}, schema=schema)
+        return Dataset(InMemoryTable(empty), info=DatasetInfo(features=features))
+
+    backend = tokenizer.backend_tokenizer
+    eos_id = tokenizer.eos_token_id
+    add_eos = append_eos and eos_id is not None
+    cap = (max_length - 1 if add_eos else max_length) if truncate else None
+
+    text_col = dataset.data.column(text_field)
+    if dataset._indices is not None:
+        text_col = text_col.take(dataset._indices.column(0))
+    chunks = [text_col.slice(start, _FAST_TEXT_CHUNK_ROWS) for start in range(0, len(text_col), _FAST_TEXT_CHUNK_ROWS)]
+
+    def _encode_chunk(chunk_col: pa.ChunkedArray) -> pa.Table | None:
+        raw_texts = chunk_col.to_pylist()
+        col_type = chunk_col.type
+        if (
+            chunk_col.null_count == 0
+            and (pa.types.is_string(col_type) or pa.types.is_large_string(col_type))
+            and all(raw_texts)
+        ):
+            valid_texts = raw_texts
+        else:
+            valid_texts = [t for t in raw_texts if isinstance(t, str) and t]
+        if not valid_texts:
+            return None
+
+        encodings = backend.encode_batch_fast(valid_texts, add_special_tokens=False)
+        if cap is not None:
+            if add_eos:
+                ids_list = []
+                for enc in encodings:
+                    ids = enc.ids
+                    if len(ids) > cap:
+                        ids = ids[:cap]
+                    ids.append(eos_id)
+                    ids_list.append(ids)
+            else:
+                ids_list = []
+                for enc in encodings:
+                    ids = enc.ids
+                    if len(ids) > cap:
+                        ids = ids[:cap]
+                    if ids:
+                        ids_list.append(ids)
+        elif add_eos:
+            ids_list = []
+            for enc in encodings:
+                ids = enc.ids
+                ids.append(eos_id)
+                ids_list.append(ids)
+        else:
+            ids_list = [ids for enc in encodings if (ids := enc.ids)]
+
+        if not ids_list:
+            return None
+
+        ids_arr = pa.array(ids_list, type=pa.list_(pa.int32()))
+        if include_attention_mask:
+            offsets = ids_arr.offsets
+            total_tokens = offsets[-1].as_py()
+            mask_arr = pa.ListArray.from_arrays(offsets, pa.array(np.ones(total_tokens, dtype=np.int8)))
+            return pa.table({"input_ids": ids_arr, "attention_mask": mask_arr}, schema=schema)
+        return pa.table({"input_ids": ids_arr}, schema=schema)
+
+    rayon_parallel = os.environ.get("TOKENIZERS_PARALLELISM", "").lower() in ("true", "1", "yes")
+    if num_proc > 1 and len(chunks) > 1 and not rayon_parallel:
+        with ThreadPoolExecutor(max_workers=min(num_proc, len(chunks))) as executor:
+            tables = [table for table in executor.map(_encode_chunk, chunks) if table is not None]
+    else:
+        tables = [table for chunk in chunks if (table := _encode_chunk(chunk)) is not None]
+
+    if tables:
+        combined = pa.concat_tables(tables)
+    else:
+        combined = pa.Table.from_pydict({name: [] for name in feature_map}, schema=schema)
+    return Dataset(InMemoryTable(combined), info=DatasetInfo(features=features))

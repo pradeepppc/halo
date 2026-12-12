@@ -1,0 +1,104 @@
+✓ Initialized. View run at 
+https://modal.com/apps/pallikila-pradeep/main/ap-TcrX73niAongnunolx2Wkc
+✓ Created objects.
+├── ✓ Uploaded 
+│   /Users/pradeeppallikila/.gemini/antigravity/brain/4863a48a-4dd2-4e39-bebe-1e
+│   e9bf9e4d97/scratch/modal_cpu16_bench.py
+└── ✓ Created Function run_cpu16_suite.
+Enumerating objects: 9, done.
+Counting objects:  11% (1/9)Counting objects:  22% (2/9)Counting objects:  33% (3/9)Counting objects:  44% (4/9)Counting objects:  55% (5/9)Counting objects:  66% (6/9)Counting objects:  77% (7/9)Counting objects:  88% (8/9)Counting objects: 100% (9/9)Counting objects: 100% (9/9), done.
+Delta compression using up to 8 threads
+Compressing objects:  20% (1/5)Compressing objects:  40% (2/5)Compressing objects:  60% (3/5)Compressing objects:  80% (4/5)Compressing objects: 100% (5/5)Compressing objects: 100% (5/5), done.
+Writing objects:  20% (1/5)Writing objects:  40% (2/5)Writing objects:  60% (3/5)Writing objects:  80% (4/5)Writing objects: 100% (5/5)Writing objects: 100% (5/5), 623 bytes | 623.00 KiB/s, done.
+Total 5 (delta 4), reused 0 (delta 0), pack-reused 0 (from 0)
+[local] Packing /Users/pradeeppallikila/ai/halo-private (base=f46dfdbb0bd1, 
+head=eab692aeed96, bundle=790 B, diff=16949 B, untracked=1974 B)
+Cloning into '/tmp/halo-work'...
+done.
+From /tmp/delta.bundle
+ * [new ref]           HEAD       -> opt-gemma-tok
+Switched to branch 'opt-gemma-tok'
+[modal-bench] Checkout ready at /tmp/halo-work (HEAD=eab692aeed96):
+## opt-gemma-tok
+ M halo/data/pipeline/map_cache_key.py
+ M halo/data/pipeline/text_rows.py
+ M halo/data/preprocessed/tokenization.py
+ M halo/data/sources/loading.py
+?? tests/cpu/data/test_fast_text_tokenization.py
+
+[modal-bench] Copying 2 cached sample file(s) from volume...
+
+[modal-bench] === Running pytest -m cpu -n 8 tests/cpu/data/test_fast_text_tokenization.py tests/cpu/data/test_rejection_sentinels.py tests/cpu/data/test_local_data_file_sources.py tests/cpu/data/test_loading_guards.py tests/cpu/data/test_cache_key_knobs.py tests/cpu/data/test_tokenizer_content_sig_fallback.py tests/cpu/data/test_tokenize_rendered.py tests/cpu/data/test_preprocessing.py tests/cpu/data/test_sft_raw_text_splits.py tests/cpu/data/test_prepare_dataset_script.py tests/cpu/data/test_prepare_baked_splits.py ===
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.0.3, pluggy-1.6.0
+cachedir: /tmp/pytest_cache
+rootdir: /tmp/halo-work
+configfile: pyproject.toml
+plugins: flakefinder-1.1.0, typeguard-4.5.1, anyio-4.15.1, shard-0.1.2, hypothesis-6.130.8, xdist-3.8.0, platformdirs-4.13.5, rerunfailures-16.1
+created: 4/4 workers
+4 workers [190 items]
+
+........................................................................ [ 37%]
+.......................................................sss.ss.....ssssss [ 75%]
+sss.s.s............................sssss.s.s.s                           [100%]
+=============================== warnings summary ===============================
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1: DeprecationWarning: Importing from torchao.dtypes.uintx.dyn_int8_act_int4_wei_cpu_layout is deprecated. Please use 'from torchao.prototype.dtypes import Int8DynamicActInt4WeightCPULayout' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .dyn_int8_act_int4_wei_cpu_layout import (
+
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22: DeprecationWarning: Importing from torchao.dtypes.uintx.uintx_layout is deprecated. Please use 'from torchao.prototype.dtypes import UintxLayout, UintxTensor' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .uintx_layout import (
+
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23: DeprecationWarning: Importing BlockSparseLayout from torchao.dtypes is deprecated. Please use 'from torchao.prototype.dtypes import BlockSparseLayout' instead. This import path will be removed in a future torchao release. Please check issue: https://github.com/pytorch/ao/issues/2752 for more details. 
+    from .uintx.block_sparse_layout import BlockSparseLayout
+
+../../usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: 56 warnings
+  /usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+../../usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62
+../../usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62
+../../usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62
+../../usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62
+  /usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+    _cpu_device_warning()
+
+tests/cpu/data/test_rejection_sentinels.py: 36 warnings
+  /usr/local/lib/python3.12/dist-packages/multiprocess/popen_fork.py:66: DeprecationWarning: This process (pid=71) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/cpu/data/test_rejection_sentinels.py::test_tokenize_vlm_dataset_survives_all_rejected_writer_batch
+tests/cpu/data/test_rejection_sentinels.py::test_tokenize_vlm_dataset_survives_all_rejected_writer_batch
+tests/cpu/data/test_rejection_sentinels.py::test_tokenize_vlm_dataset_survives_all_rejected_writer_batch
+tests/cpu/data/test_rejection_sentinels.py::test_tokenize_vlm_dataset_survives_all_rejected_writer_batch
+tests/cpu/data/test_rejection_sentinels.py::test_tokenize_vlm_dataset_survives_all_rejected_writer_batch
+tests/cpu/data/test_rejection_sentinels.py::test_tokenize_vlm_dataset_survives_all_rejected_writer_batch
+  /usr/local/lib/python3.12/dist-packages/multiprocess/popen_fork.py:66: DeprecationWarning: This process (pid=74) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [21] tests/common/tokenizers.py:47: tokenizer Qwen/Qwen3-0.6B is not in the local HF cache
+SKIPPED [3] tests/common/tokenizers.py:47: tokenizer zai-org/GLM-4.7-Flash is not in the local HF cache
+========== 166 passed, 24 skipped, 114 warnings in 262.11s (0:04:22) ===========
+[modal-bench] pytest exited with code 0
+
+[local] Saved logs to: 
+/Users/pradeeppallikila/.gemini/antigravity/brain/4863a48a-4dd2-4e39-bebe-1ee9bf
+9e4d97/scratch/bench_results/20261212-134611
+[local] Modal volume dir: /mnt/halo/results/opt-gemma-tok/20261212-134611
+[local] Exit codes: pytest=0, compare_run=None, compare_report=None
+Stopping app - local entrypoint completed.
+✓ App completed. View run at 
+https://modal.com/apps/pallikila-pradeep/main/ap-TcrX73niAongnunolx2Wkc

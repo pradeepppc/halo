@@ -1,0 +1,21 @@
+[compare] scratch root /tmp/halo-ref (from --root)
+[compare] gemma4-26b-a4b-tokenization-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold tokenization run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]
+Fetching 7 files:  14%|█▍        | 1/7 [00:00<00:00,  9.06it/s]
+Fetching 7 files:  86%|████████▌ | 6/7 [00:00<00:00, 25.20it/s]
+Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 23.95it/s]
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /tmp/halo-ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/warm-up-head
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /tmp/halo-ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/warm-up-base
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /tmp/halo-ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/base-1
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /tmp/halo-ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/head-1
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /tmp/halo-ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/head-2
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /tmp/halo-ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/base-2
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /tmp/halo-ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/base-3
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /tmp/halo-ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/head-3
+gemma4-26b-a4b-tokenization-cpu16: base f46dfdbb0bd1, head eab692aeed96
+CPU only: 16 map workers on CPUs 0-15
+point                   base text-tokens/s  head text-tokens/s  speedup  checks
+whole sample                   2,109,422.9         4,667,564.9    2.213  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.213 (+121.3%, 1 points outside noise)
+[compare] wrote /tmp/halo-ref/results/gemma4-26b-a4b-tokenization-cpu16/result.json
