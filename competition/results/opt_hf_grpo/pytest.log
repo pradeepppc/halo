@@ -1,0 +1,97 @@
+✓ Initialized. View run at 
+https://modal.com/apps/pallikila-pradeep/main/ap-G3OwjF1kEVghgemqptApdb
+✓ Created objects.
+├── ✓ Uploaded 
+│   /Users/pradeeppallikila/.gemini/antigravity/brain/4863a48a-4dd2-4e39-bebe-1e
+│   e9bf9e4d97/scratch/modal_cpu16_bench.py
+└── ✓ Created Function run_cpu16_suite.
+Enumerating objects: 33, done.
+Counting objects:   3% (1/33)Counting objects:   6% (2/33)Counting objects:   9% (3/33)Counting objects:  12% (4/33)Counting objects:  15% (5/33)Counting objects:  18% (6/33)Counting objects:  21% (7/33)Counting objects:  24% (8/33)Counting objects:  27% (9/33)Counting objects:  30% (10/33)Counting objects:  33% (11/33)Counting objects:  36% (12/33)Counting objects:  39% (13/33)Counting objects:  42% (14/33)Counting objects:  45% (15/33)Counting objects:  48% (16/33)Counting objects:  51% (17/33)Counting objects:  54% (18/33)Counting objects:  57% (19/33)Counting objects:  60% (20/33)Counting objects:  63% (21/33)Counting objects:  66% (22/33)Counting objects:  69% (23/33)Counting objects:  72% (24/33)Counting objects:  75% (25/33)Counting objects:  78% (26/33)Counting objects:  81% (27/33)Counting objects:  84% (28/33)Counting objects:  87% (29/33)Counting objects:  90% (30/33)Counting objects:  93% (31/33)Counting objects:  96% (32/33)Counting objects: 100% (33/33)Counting objects: 100% (33/33), done.
+Delta compression using up to 8 threads
+Compressing objects:   5% (1/18)Compressing objects:  11% (2/18)Compressing objects:  16% (3/18)Compressing objects:  22% (4/18)Compressing objects:  27% (5/18)Compressing objects:  33% (6/18)Compressing objects:  38% (7/18)Compressing objects:  44% (8/18)Compressing objects:  50% (9/18)Compressing objects:  55% (10/18)Compressing objects:  61% (11/18)Compressing objects:  66% (12/18)Compressing objects:  72% (13/18)Compressing objects:  77% (14/18)Compressing objects:  83% (15/18)Compressing objects:  88% (16/18)Compressing objects:  94% (17/18)Compressing objects: 100% (18/18)Compressing objects: 100% (18/18), done.
+Writing objects:   5% (1/18)Writing objects:  11% (2/18)Writing objects:  16% (3/18)Writing objects:  22% (4/18)Writing objects:  27% (5/18)Writing objects:  33% (6/18)Writing objects:  38% (7/18)Writing objects:  44% (8/18)Writing objects:  50% (9/18)Writing objects:  55% (10/18)Writing objects:  61% (11/18)Writing objects:  66% (12/18)Writing objects:  72% (13/18)Writing objects:  77% (14/18)Writing objects:  83% (15/18)Writing objects:  88% (16/18)Writing objects:  94% (17/18)Writing objects: 100% (18/18)Writing objects: 100% (18/18), 7.07 KiB | 7.07 MiB/s, done.
+Total 18 (delta 15), reused 0 (delta 0), pack-reused 0 (from 0)
+[local] Packing /Users/pradeeppallikila/ai/halo-private (base=f46dfdbb0bd1, 
+head=c35690fd0e8a, bundle=7406 B, diff=0 B, untracked=0 B)
+Cloning into '/tmp/halo-work'...
+done.
+From /tmp/delta.bundle
+ * [new ref]           HEAD       -> bench-head
+Switched to branch 'bench-head'
+[modal-bench] Checkout ready at /tmp/halo-work (HEAD=c35690fd0e8a):
+## bench-head
+
+[modal-bench] Copying 2 cached sample file(s) from volume...
+
+[modal-bench] === Running pytest -m cpu -n 8 tests/cpu/trainers/test_fast_offline_grpo.py tests/cpu/trainers/test_offline_grpo_advantage_dtype.py tests/cpu/trainers/test_offline_grpo_scheduled_min_log_prob.py tests/cpu/model_loading/test_liger_family_coverage.py tests/cpu/model_loading/test_liger_upstream_delegation.py tests/cpu/model_loading/test_native_rms_norm.py tests/cpu/model_loading/test_liger_effective_config.py tests/cpu/model_loading/test_liger_dispatch_propagates.py tests/cpu/model_loading/test_liger_patch_scoping.py tests/cpu/model_loading/test_liger_logits_kept.py ===
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.0.3, pluggy-1.6.0
+cachedir: /tmp/pytest_cache
+rootdir: /tmp/halo-work
+configfile: pyproject.toml
+plugins: anyio-4.15.1, flakefinder-1.1.0, hypothesis-6.130.8, xdist-3.8.0, platformdirs-4.13.5, shard-0.1.2, rerunfailures-16.1, typeguard-4.5.1
+created: 4/4 workers
+4 workers [287 items]
+
+.u..uuuuuuuuu.uu.uuuuuuu..uuuu.uuuuuuu.u.uuu.uuuu.........u..u..u..uu..u [ 10%]
+..u...u..u..................u.uuu.uuuuuu.uuuuuu.uuuu.....uu.u.uuu....... [ 24%]
+.............................uuuuuuuuuuuuuuuuuuuuuuuuuu..............uuu [ 40%]
+uuuuu..uu.uu...........................s.ss..usu.uuuuuuuuuuuuuu.usu.u..u [ 55%]
+.u.u.u.................................................................. [ 78%]
+...................uuu..uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu............... [ 91%]
+.uuuuuuuuuuuuuuuuuuuuuuuuuuuu.........uuuuuuuuuuuuuuuuuuuuu............. [ 99%]
+..                                                                       [100%]
+=============================== warnings summary ===============================
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1: DeprecationWarning: Importing from torchao.dtypes.uintx.dyn_int8_act_int4_wei_cpu_layout is deprecated. Please use 'from torchao.prototype.dtypes import Int8DynamicActInt4WeightCPULayout' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .dyn_int8_act_int4_wei_cpu_layout import (
+
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22: DeprecationWarning: Importing from torchao.dtypes.uintx.uintx_layout is deprecated. Please use 'from torchao.prototype.dtypes import UintxLayout, UintxTensor' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .uintx_layout import (
+
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+../../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23: DeprecationWarning: Importing BlockSparseLayout from torchao.dtypes is deprecated. Please use 'from torchao.prototype.dtypes import BlockSparseLayout' instead. This import path will be removed in a future torchao release. Please check issue: https://github.com/pytorch/ao/issues/2752 for more details. 
+    from .uintx.block_sparse_layout import BlockSparseLayout
+
+../../usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: 56 warnings
+  /usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+../../usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62
+../../usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62
+../../usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62
+../../usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62
+  /usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+    _cpu_device_warning()
+
+tests/cpu/trainers/test_fast_offline_grpo.py::test_maybe_bypass_activation_checkpointing_toggles_every_layer
+  /usr/local/lib/python3.12/dist-packages/transformers/modeling_utils.py:3206: FutureWarning: `gradient_checkpointing_enable` is deprecated and will be removed in v6. Use `activation_checkpointing_enable` instead.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [3] tests/cpu/model_loading/test_liger_family_coverage.py:111: no cached modeling module defines ('LagunaRMSNorm', 'LagunaMLP', 'LagunaForCausalLM')
+SKIPPED [2] tests/cpu/model_loading/test_liger_family_coverage.py:111: no cached modeling module defines ('BailingMoeV3RMSNorm', 'BailingMoeV3MLP')
+= 282 passed, 5 skipped, 73 warnings, 219 subtests passed in 202.38s (0:03:22) =
+
+[local] Saved logs to: 
+/Users/pradeeppallikila/.gemini/antigravity/brain/4863a48a-4dd2-4e39-bebe-1ee9bf
+9e4d97/scratch/bench_results/20261212-221718
+[local] Modal volume dir: 
+/mnt/halo/results/qwen3-4b-offline-grpo-1gpu/20261212-221718
+[local] Exit codes: pytest=0, compare_run=None, compare_report=None
+[modal-bench] pytest exited with code 0
+Stopping app - local entrypoint completed.
+Runner terminated.
+✓ App completed. View run at 
+https://modal.com/apps/pallikila-pradeep/main/ap-G3OwjF1kEVghgemqptApdb
